@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="ms">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#20372d">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="MyExpenses">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-192.png">
+<title>MyExpenses</title>
+<style>
+:root{--green:#20372d;--mid:#53876a;--bg:#f3f5f2;--card:#fff;--muted:#718078;--line:#e5eae5;--red:#b85c4e}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:#24342b;font:15px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;padding-bottom:calc(82px + env(safe-area-inset-bottom))}
+header{background:var(--green);color:#fff;padding:22px 18px 24px;border-radius:0 0 24px 24px}
+.top{display:flex;justify-content:space-between;align-items:center}.brand{font-size:22px;font-weight:750;letter-spacing:-.5px}.sub{font-size:10px;letter-spacing:1.4px;color:#c5d5ca;margin-top:3px}
+.month{margin-top:25px;color:#c5d5ca;font-size:11px;letter-spacing:1px}.balance{font-size:32px;font-weight:750;margin:7px 0 18px;letter-spacing:-1px}
+.stats{display:grid;grid-template-columns:1fr 1fr;gap:10px}.stat{background:#30483b;border-radius:15px;padding:13px}.stat small{color:#c5d5ca}.stat strong{display:block;color:white;font-size:18px;margin-top:5px}
+main{padding:17px 15px;max-width:620px;margin:auto}.card{background:var(--card);border-radius:17px;padding:16px;margin-bottom:13px;box-shadow:0 2px 10px #1d352208}
+.cardhead{display:flex;align-items:center;justify-content:space-between;margin-bottom:13px}h2{font-size:16px;margin:0}small,.muted{color:var(--muted)}
+button,input,select{font:inherit}button{border:0;border-radius:12px;padding:12px 14px;background:var(--green);color:white;font-weight:650;cursor:pointer}.btn-light{background:#edf2ed;color:#31533e}.btn-red{background:#faeeeb;color:#a34337}.btn-small{padding:8px 10px;font-size:12px}
+.progress{height:9px;background:#e9eee9;border-radius:20px;overflow:hidden;margin:11px 0 7px}.bar{height:100%;background:var(--mid);width:0}
+.row{display:flex;align-items:center;gap:10px}.between{justify-content:space-between}.grow{flex:1;min-width:0}.tx{padding:11px 0;border-top:1px solid var(--line)}.tx:first-child{border-top:0}.txname{font-weight:650}.amount{font-weight:700;white-space:nowrap}.in{color:#39794e}.out{color:#26372d}
+nav{position:fixed;bottom:0;left:0;right:0;background:#fff;border-top:1px solid var(--line);display:grid;grid-template-columns:repeat(4,1fr);padding:9px 8px calc(9px + env(safe-area-inset-bottom));z-index:4}
+nav button{background:transparent;color:#7b887f;padding:7px 2px;font-size:11px;font-weight:600}nav button.active{color:var(--green);background:#edf2ed}
+label{display:block;font-size:12px;color:#5d6d62;font-weight:650;margin:12px 0 6px}input,select{width:100%;padding:12px;border:1px solid #dfe6df;border-radius:11px;background:#fff;color:#26372d;outline:none}input:focus,select:focus{border-color:#71977c}
+form .grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}.actions{display:flex;gap:8px;margin-top:14px}.actions button{flex:1}
+.hidden{display:none!important}.pill{font-size:11px;padding:5px 8px;border-radius:20px;background:#edf2ed;color:#45614d}.empty{text-align:center;color:var(--muted);padding:20px 5px}
+.receipt{width:100%;max-height:190px;object-fit:contain;border-radius:10px;background:#f3f5f2;margin-top:8px}
+.notice{font-size:12px;background:#fff7e8;color:#795b22;border-radius:12px;padding:11px;line-height:1.45}
+#toast{position:fixed;bottom:90px;left:50%;transform:translateX(-50%);background:#20372d;color:#fff;padding:11px 16px;border-radius:20px;font-size:13px;display:none;z-index:10}
+</style>
+</head>
+<body>
+<header>
+ <div class="top"><div><div class="brand">MyExpenses</div><div class="sub">PERSONAL FINANCE</div></div><div style="font-size:24px">◉</div></div>
+ <div class="month" id="monthLabel">BAKI BULAN INI</div>
+ <div class="balance" id="balance">RM0.00</div>
+ <div class="stats">
+  <div class="stat"><small>↙ Pendapatan</small><strong id="income">RM0.00</strong></div>
+  <div class="stat"><small>↗ Perbelanjaan</small><strong id="spent">RM0.00</strong></div>
+ </div>
+</header>
+<main>
+<section id="home">
+ <div class="card">
+  <div class="cardhead"><h2>Bajet bulanan</h2><button class="btn-light btn-small" id="editBudget">Ubah bajet</button></div>
+  <div class="row between"><strong id="spentBudget">RM0.00</strong><small id="budgetTotal">daripada RM2,000.00</small></div>
+  <div class="progress"><div class="bar" id="budgetBar"></div></div>
+  <div class="row between"><small id="budgetPct">0% digunakan</small><small id="budgetRemain">Baki RM2,000.00</small></div>
+ </div>
+ <div class="card"><div class="cardhead"><h2>Transaksi terkini</h2><button class="btn-light btn-small" data-go="history">Lihat semua</button></div><div id="recent"></div></div>
+ <div class="notice">Data disimpan pada iPhone ini sahaja. Buat eksport backup secara berkala melalui tab Tetapan.</div>
+</section>
+<section id="add" class="hidden">
+ <div class="card">
+  <h2 id="formTitle">Tambah transaksi</h2>
+  <form id="txForm">
+   <label>Jenis transaksi</label><select id="type"><option value="out">Perbelanjaan</option><option value="in">Pendapatan</option></select>
+   <label>Nama transaksi</label><input id="title" required maxlength="80" placeholder="Contoh: Makan tengah hari">
+   <div class="grid"><div><label>Jumlah (RM)</label><input id="amount" type="number" min="0.01" step="0.01" required placeholder="0.00"></div><div><label>Tarikh</label><input id="date" type="date" required></div></div>
+   <label>Kategori</label><select id="category"></select>
+   <label>Gambar resit (pilihan)</label><input id="receipt" type="file" accept="image/*" capture="environment">
+   <img id="receiptPreview" class="receipt hidden" alt="Pratonton resit">
+   <div class="actions"><button type="submit" id="saveBtn">Simpan transaksi</button><button type="button" class="btn-light hidden" id="cancelEdit">Batal</button></div>
+  </form>
+ </div>
+</section>
+<section id="history" class="hidden">
+ <div class="card">
+  <div class="cardhead"><h2>Sejarah transaksi</h2><span class="pill" id="count">0 rekod</span></div>
+  <input id="search" placeholder="Cari transaksi atau kategori...">
+  <div class="grid" style="margin-top:9px"><select id="filter"><option value="all">Semua</option><option value="out">Perbelanjaan</option><option value="in">Pendapatan</option></select><input id="monthFilter" type="month"></div>
+  <div id="list" style="margin-top:10px"></div>
+ </div>
+</section>
+<section id="reports" class="hidden">
+ <div class="card"><h2>Analisis perbelanjaan</h2><label>Bulan</label><input type="month" id="reportMonth"><h2 style="margin-top:18px" id="reportTotal">RM0.00</h2><small>Jumlah perbelanjaan</small><div id="categories" style="margin-top:15px"></div></div>
+ <div class="card"><h2>Ringkasan</h2><div class="row between tx"><span class="muted">Pendapatan</span><strong id="rIncome">RM0.00</strong></div><div class="row between tx"><span class="muted">Perbelanjaan</span><strong id="rSpent">RM0.00</strong></div><div class="row between tx"><strong>Baki bersih</strong><strong id="rBalance">RM0.00</strong></div></div>
+</section>
+<section id="settings" class="hidden">
+ <div class="card"><h2>Tetapan & backup</h2><p class="muted" style="font-size:13px;line-height:1.5">Semua transaksi dan gambar resit disimpan dalam storan browser pada peranti ini. Tiada akaun atau cloud digunakan.</p>
+ <label>Bajet bulanan (RM)</label><input type="number" id="settingsBudget" min="0" step="0.01">
+ <div class="actions"><button id="saveSettings">Simpan bajet</button></div>
+ <hr style="border:0;border-top:1px solid var(--line);margin:18px 0">
+ <h2>Backup data</h2><p class="muted" style="font-size:13px">Eksport fail backup yang mengandungi transaksi dan gambar resit. Simpan fail itu di Files atau iCloud Drive secara manual.</p>
+ <div class="actions"><button id="export">Eksport backup</button><button class="btn-light" id="importBtn">Import backup</button><input id="importFile" class="hidden" type="file" accept="application/json"></div>
+ <p class="notice" style="margin-top:14px">Penting: Jangan padam data Safari/website atau nyahpasang aplikasi sebelum membuat backup. iPhone boleh membersihkan data website dalam keadaan tertentu.</p>
+ </div>
+</section>
+</main>
+<nav>
+ <button class="active" data-tab="home">⌂<br>Utama</button><button data-tab="history">▤<br>Sejarah</button><button data-tab="add">＋<br>Tambah</button><button data-tab="reports">▥<br>Analisis</button>
+</nav>
+<div id="toast"></div>
+<script>
+const DB='myexpenses-local-v1', STORE='transactions';
+let db, editingId=null, receiptBlob=null, budget=2000;
+const $=id=>document.getElementById(id);
+const today=()=>new Date().toISOString().slice(0,10);
+const currentMonth=()=>today().slice(0,7);
+const money=n=>'RM'+Number(n||0).toLocaleString('en-MY',{minimumFractionDigits:2,maximumFractionDigits:2});
+function toast(s){$('toast').textContent=s;$('toast').style.display='block';setTimeout(()=>$('toast').style.display='none',2300)}
+function openDB(){return new Promise((resolve,reject)=>{let r=indexedDB.open(DB,1);r.onupgradeneeded=()=>r.result.createObjectStore(STORE,{keyPath:'id',autoIncrement:true});r.onsuccess=()=>{db=r.result;resolve()};r.onerror=()=>reject(r.error)})}
+function all(){return new Promise((res,rej)=>{let r=db.transaction(STORE).objectStore(STORE).getAll();r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)})}
+function put(v){return new Promise((res,rej)=>{let tx=db.transaction(STORE,'readwrite');tx.objectStore(STORE).put(v);tx.oncomplete=()=>res();tx.onerror=()=>rej(tx.error)})}
+function del(id){return new Promise((res,rej)=>{let tx=db.transaction(STORE,'readwrite');tx.objectStore(STORE).delete(id);tx.oncomplete=()=>res();tx.onerror=()=>rej(tx.error)})}
+function get(id){return new Promise(res=>{let r=db.transaction(STORE).objectStore(STORE).get(id);r.onsuccess=()=>res(r.result)})}
+function monthRows(rows,m){return rows.filter(x=>x.date.slice(0,7)===m)}
+function totals(rows){return {inc:rows.filter(x=>x.type==='in').reduce((s,x)=>s+x.amount,0),out:rows.filter(x=>x.type==='out').reduce((s,x)=>s+x.amount,0)}}
+function categories(type){return type==='in'?['Gaji','Bonus','Freelance','Hadiah','Lain-lain']:['Makanan','Pengangkutan','Bil','Shopping','Kesihatan','Hiburan','Rumah','Pendidikan','Penjagaan diri','Lain-lain']}
+function fillCats(){let t=$('type').value,old=$('category').value;$('category').innerHTML=categories(t).map(x=>`<option>${x}</option>`).join('');if(categories(t).includes(old))$('category').value=old}
+function txHtml(x){return `<div class="tx"><div class="row between"><div class="grow"><div class="txname">${esc(x.title)}</div><small>${esc(x.category)} · ${x.date}</small></div><div class="amount ${x.type==='in'?'in':'out'}">${x.type==='in'?'+':'−'}${money(x.amount)}</div></div>${x.receipt?`<details style="margin-top:7px"><summary class="muted" style="font-size:12px">Lihat resit</summary><img class="receipt" src="${URL.createObjectURL(x.receipt)}" alt="Resit"></details>`:''}<div class="actions"><button class="btn-light btn-small" onclick="editTx(${x.id})">Edit</button><button class="btn-red btn-small" onclick="deleteTx(${x.id})">Padam</button></div></div>`}
+function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+async function render(){let rows=await all(),m=currentMonth(),cur=monthRows(rows,m),t=totals(cur),net=t.inc-t.out,pct=budget?Math.min(100,t.out/budget*100):0;
+$('monthLabel').textContent=new Date().toLocaleDateString('ms-MY',{month:'long',year:'numeric'}).toUpperCase();
+$('balance').textContent=money(net);$('income').textContent=money(t.inc);$('spent').textContent=money(t.out);
+$('spentBudget').textContent=money(t.out);$('budgetTotal').textContent='daripada '+money(budget);$('budgetBar').style.width=pct+'%';$('budgetBar').style.background=pct>=100?'#b85c4e':pct>=80?'#c49a4c':'#53876a';$('budgetPct').textContent=pct.toFixed(0)+'% digunakan';$('budgetRemain').textContent='Baki '+money(budget-t.out);
+let recent=cur.slice().sort((a,b)=>b.date.localeCompare(a.date)||b.id-a.id).slice(0,5);$('recent').innerHTML=recent.length?recent.map(txHtml).join(''):'<div class="empty">Belum ada transaksi bulan ini.</div>';
+let mfilter=$('monthFilter').value||m,filter=$('filter').value,q=$('search').value.toLowerCase();
+let list=rows.filter(x=>x.date.startsWith(mfilter)&&(filter==='all'||x.type===filter)&&(x.title+' '+x.category).toLowerCase().includes(q)).sort((a,b)=>b.date.localeCompare(a.date)||b.id-a.id);
+$('count').textContent=list.length+' rekod';$('list').innerHTML=list.length?list.map(txHtml).join(''):'<div class="empty">Tiada transaksi ditemui.</div>';
+let rm=$('reportMonth').value||m,rr=monthRows(rows,rm),rt=totals(rr);$('reportTotal').textContent=money(rt.out);$('rIncome').textContent=money(rt.inc);$('rSpent').textContent=money(rt.out);$('rBalance').textContent=money(rt.inc-rt.out);
+let spentCats=categories('out').map(c=>({c,v:rr.filter(x=>x.type==='out'&&x.category===c).reduce((s,x)=>s+x.amount,0)})).filter(x=>x.v>0).sort((a,b)=>b.v-a.v);
+$('categories').innerHTML=spentCats.length?spentCats.map(x=>`<div style="margin:13px 0"><div class="row between"><span>${esc(x.c)}</span><strong>${money(x.v)}</strong></div><div class="progress"><div class="bar" style="width:${rt.out?x.v/rt.out*100:0}%"></div></div></div>`).join(''):'<div class="empty">Tiada data perbelanjaan.</div>';
+$('settingsBudget').value=budget;
+}
+function show(tab){document.querySelectorAll('main section').forEach(s=>s.classList.add('hidden'));$(tab).classList.remove('hidden');document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('active',b.dataset.tab===tab));render()}
+document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>show(b.dataset.tab));document.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>show(b.dataset.go));
+$('type').onchange=fillCats;
+$('receipt').onchange=e=>{let f=e.target.files[0];receiptBlob=f||null;if(f){$('receiptPreview').src=URL.createObjectURL(f);$('receiptPreview').classList.remove('hidden')}else $('receiptPreview').classList.add('hidden')};
+$('txForm').onsubmit=async e=>{e.preventDefault();let existing=editingId?await get(editingId):null;let item={id:editingId||undefined,type:$('type').value,title:$('title').value.trim(),amount:Number($('amount').value),date:$('date').value,category:$('category').value,receipt:receiptBlob||existing?.receipt||null};await put(item);editingId=null;receiptBlob=null;$('txForm').reset();$('date').value=today();$('receiptPreview').classList.add('hidden');$('formTitle').textContent='Tambah transaksi';$('saveBtn').textContent='Simpan transaksi';$('cancelEdit').classList.add('hidden');fillCats();toast('Transaksi disimpan pada iPhone');show('history')};
+window.editTx=async id=>{let x=await get(id);editingId=id;receiptBlob=null;$('type').value=x.type;fillCats();$('title').value=x.title;$('amount').value=x.amount;$('date').value=x.date;$('category').value=x.category;$('formTitle').textContent='Edit transaksi';$('saveBtn').textContent='Simpan perubahan';$('cancelEdit').classList.remove('hidden');if(x.receipt){$('receiptPreview').src=URL.createObjectURL(x.receipt);$('receiptPreview').classList.remove('hidden')}show('add')};
+window.deleteTx=async id=>{if(confirm('Padam transaksi ini?')){await del(id);toast('Transaksi dipadam');render()}};
+$('cancelEdit').onclick=()=>{editingId=null;receiptBlob=null;$('txForm').reset();$('date').value=today();$('formTitle').textContent='Tambah transaksi';$('saveBtn').textContent='Simpan transaksi';$('cancelEdit').classList.add('hidden');$('receiptPreview').classList.add('hidden');show('history')};
+$('search').oninput=render;$('filter').onchange=render;$('monthFilter').onchange=render;$('reportMonth').onchange=render;
+$('editBudget').onclick=()=>{let v=prompt('Masukkan bajet bulanan (RM):',budget);if(v!==null&&v.trim()!==''&&Number(v)>=0){budget=Number(v);localStorage.setItem('myexpenses-budget',budget);render()}};
+$('saveSettings').onclick=()=>{budget=Math.max(0,Number($('settingsBudget').value)||0);localStorage.setItem('myexpenses-budget',budget);toast('Bajet disimpan');render()};
+$('export').onclick=async()=>{let rows=await all();let payload={app:'MyExpenses',version:1,budget,exportedAt:new Date().toISOString(),transactions:rows};let blob=new Blob([JSON.stringify(payload, (k,v)=>v instanceof Blob?undefined:v)],{type:'application/json'}); // Blob fields serialized below as data URLs
+let encoded=[];for(let x of rows){let copy={...x};if(x.receipt)copy.receiptData=await blobToData(x.receipt);delete copy.receipt;encoded.push(copy)}
+let out=new Blob([JSON.stringify({app:'MyExpenses',version:1,budget,exportedAt:new Date().toISOString(),transactions:encoded})],{type:'application/json'});download(out,'myexpenses-backup-'+today()+'.json');toast('Backup dieksport')};
+function blobToData(b){return new Promise((res,rej)=>{let r=new FileReader();r.onload=()=>res(r.result);r.onerror=rej;r.readAsDataURL(b)})}
+function dataToBlob(s){let [head,data]=s.split(',');let mime=head.match(/:(.*?);/)[1];let bin=atob(data),a=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)a[i]=bin.charCodeAt(i);return new Blob([a],{type:mime})}
+function download(blob,name){let a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1500)}
+$('importBtn').onclick=()=>$('importFile').click();
+$('importFile').onchange=async e=>{let f=e.target.files[0];if(!f)return;try{let data=JSON.parse(await f.text());if(data.app!=='MyExpenses'||!Array.isArray(data.transactions))throw Error('Fail backup tidak sah');if(!confirm('Import akan menggantikan semua rekod semasa. Teruskan?'))return;let old=await all();for(let x of old)await del(x.id);for(let x of data.transactions){let y={...x};delete y.receiptData;if(x.receiptData)y.receipt=dataToBlob(x.receiptData);await put(y)}budget=Number(data.budget)||2000;localStorage.setItem('myexpenses-budget',budget);toast('Backup berjaya dipulihkan');render()}catch(err){alert('Gagal import: '+err.message)}e.target.value=''};
+async function start(){budget=Number(localStorage.getItem('myexpenses-budget')||2000);await openDB();$('date').value=today();$('monthFilter').value=currentMonth();$('reportMonth').value=currentMonth();fillCats();await render()}
+start().catch(e=>alert('Tidak dapat membuka storan tempatan: '+e.message));
+if('serviceWorker'in navigator&&location.protocol.startsWith('http'))window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').catch(()=>{}));
+</script>
+</body></html>
