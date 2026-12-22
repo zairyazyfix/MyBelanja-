@@ -1,0 +1,596 @@
+const DB='myexpenses-local-v1';
+const TX_STORE='transactions';
+const DATA_STORE='collections';
+let db, editingId=null, receiptBlob=null, budget=0, lang='ms';
+let collections={};
+const defaults={
+  profile:{name:'MyBelanja',picture:null},
+  accounts:[{id:'cash',name:'Cash',type:'Cash',opening:0,archived:false}],
+  templates:[],
+  incomes:[],
+  deductions:[],
+  debts:[],
+  recurring:[],
+  savings:[],
+  subscriptions:[],
+  bnpl:[],
+  budgets:[{id:'main',name:'Monthly Budget',amount:2000,period:'monthly',category:'All'}],
+  assets:[],
+  liabilities:[],
+  notifications:[],
+  notificationPrefs:{payday:true,budget:true,debt:true,subscription:true,bnpl:true},
+  budgetThresholds:[50,75,90,100],
+  cycle:{type:'calendar',startDay:25}
+};
+
+const $=id=>document.getElementById(id);
+const today=()=>new Date().toISOString().slice(0,10);
+const monthNow=()=>today().slice(0,7);
+const uid=()=>Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,8);
+const money=n=>'RM'+Number(n||0).toLocaleString('en-MY',{minimumFractionDigits:2,maximumFractionDigits:2});
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const monthRows=(rows,m)=>rows.filter(x=>String(x.date||'').startsWith(m));
+const totals=rows=>({inc:rows.filter(x=>x.type==='in').reduce((s,x)=>s+Number(x.amount||0),0),out:rows.filter(x=>x.type==='out').reduce((s,x)=>s+Number(x.amount||0),0)});
+
+function toast(message){const el=$('toast');el.textContent=message;el.classList.add('show');clearTimeout(toast.t);toast.t=setTimeout(()=>el.classList.remove('show'),2400)}
+function openDB(){
+  return new Promise((resolve,reject)=>{
+    const request=indexedDB.open(DB,2);
+    request.onupgradeneeded=()=>{
+      const result=request.result;
+      if(!result.objectStoreNames.contains(TX_STORE))result.createObjectStore(TX_STORE,{keyPath:'id',autoIncrement:true});
+      if(!result.objectStoreNames.contains(DATA_STORE))result.createObjectStore(DATA_STORE,{keyPath:'key'});
+    };
+    request.onsuccess=()=>{db=request.result;resolve()};
+    request.onerror=()=>reject(request.error);
+  });
+}
+function allTransactions(){return new Promise((res,rej)=>{const r=db.transaction(TX_STORE).objectStore(TX_STORE).getAll();r.onsuccess=()=>res(r.result||[]);r.onerror=()=>rej(r.error)})}
+function putTransaction(v){return new Promise((res,rej)=>{const tx=db.transaction(TX_STORE,'readwrite');tx.objectStore(TX_STORE).put(v);tx.oncomplete=()=>res(v);tx.onerror=()=>rej(tx.error)})}
+function deleteTransaction(id){return new Promise((res,rej)=>{const tx=db.transaction(TX_STORE,'readwrite');tx.objectStore(TX_STORE).delete(id);tx.oncomplete=res;tx.onerror=()=>rej(tx.error)})}
+function getTransaction(id){return new Promise(res=>{const r=db.transaction(TX_STORE).objectStore(TX_STORE).get(Number(id));r.onsuccess=()=>res(r.result)})}
+function getCollection(key){return new Promise((res,rej)=>{const r=db.transaction(DATA_STORE).objectStore(DATA_STORE).get(key);r.onsuccess=()=>res(r.result?.value);r.onerror=()=>rej(r.error)})}
+function setCollection(key,value){return new Promise((res,rej)=>{const tx=db.transaction(DATA_STORE,'readwrite');tx.objectStore(DATA_STORE).put({key,value});tx.oncomplete=res;tx.onerror=()=>rej(tx.error)})}
+
+async function loadCollections(){
+  for(const [key,fallback] of Object.entries(defaults)){
+    const value=await getCollection(key);
+    collections[key]=Array.isArray(fallback)?(Array.isArray(value)?value:structuredClone(fallback)):((value&&typeof value==='object')?{...structuredClone(fallback),...value}:structuredClone(fallback));
+  }
+  budget=Number(localStorage.getItem('myexpenses-budget')||collections.budgets?.[0]?.amount||2000);
+  lang=localStorage.getItem('myexpenses-language')||'ms';
+  if(!collections.profile?.name)collections.profile={name:'MyBelanja',picture:null};
+}
+
+async function saveCollection(key){await setCollection(key,collections[key])}
+
+const categories={
+  out:['Food','Transport','Petrol','Bills','Shopping','Health','Entertainment','Housing','Education','Personal Care','Other'],
+  in:['Salary','Allowance','Bonus','Overtime','Commission','Freelance','Side Income','Gift','Other']
+};
+function fillCategories(){
+  const old=$('category')?.value;
+  const list=categories[$('type')?.value==='in'?'in':'out']||categories.out;
+  if($('category'))$('category').innerHTML=list.map(x=>`<option>${esc(x)}</option>`).join('');
+  if(old&&list.includes(old))$('category').value=old;
+  fillAccounts();
+}
+function fillAccounts(){
+  if(!$('account'))return;
+  const active=collections.accounts.filter(a=>!a.archived);
+  const options=active.map(a=>`<option value="${esc(a.id)}">${esc(a.name)}</option>`).join('');
+  $('account').innerHTML=options||'<option value="">Cash</option>';
+  $('toAccount').innerHTML=options||'<option value="">Cash</option>';
+  $('toAccountField').classList.toggle('hidden',$('type').value!=='transfer');
+  $('accountFields').classList.toggle('hidden',$('type').value==='transfer'&&active.length<2);
+}
+
+function accountBalance(accountId){
+  let balance=0;
+  const account=collections.accounts.find(a=>a.id===accountId);
+  balance=Number(account?.opening||0);
+  return 0; // calculated by aggregate in renderBalance
+}
+
+function transactionAffectsAccount(transaction, accountId){
+  if(transaction.accountId===accountId||transaction.sourceAccountId===accountId||transaction.destinationAccountId===accountId)return true;
+  if(transaction.accountId||transaction.sourceAccountId||transaction.destinationAccountId)return false;
+  return accountId==='cash';
+}
+
+function applyAccountDelta(balance, transaction, accountId){
+  if(transaction.type==='in'){
+    if(transaction.accountId===accountId||(accountId==='cash'&&!transaction.accountId&&!transaction.sourceAccountId&&!transaction.destinationAccountId))balance+=Number(transaction.amount||0);
+  }else if(transaction.type==='out'){
+    if(transaction.accountId===accountId||(accountId==='cash'&&!transaction.accountId&&!transaction.sourceAccountId&&!transaction.destinationAccountId))balance-=Number(transaction.amount||0);
+  }else if(transaction.type==='transfer'){
+    if(transaction.sourceAccountId===accountId)balance-=Number(transaction.amount||0);
+    if(transaction.destinationAccountId===accountId)balance+=Number(transaction.amount||0);
+  }
+  return balance;
+}
+
+async function render(){
+  const rows=await allTransactions();
+  const m=monthNow();
+  const cur=monthRows(rows,m);
+  const t=totals(cur);
+  const accountBalance=collections.accounts.reduce((sum,a)=>{
+    if(a.archived)return sum;
+    const opening=Number(a.opening||0);
+    const accountRows=rows.filter(r=>transactionAffectsAccount(r,a.id));
+    const delta=accountRows.reduce((n,r)=>applyAccountDelta(n,r,a.id),opening);
+    return sum+delta;
+  },0);
+  $('balance').textContent=money(accountBalance);
+  $('monthIncome').textContent=(t.inc?'+':'')+money(t.inc);
+  $('monthExpense').textContent=(t.out?'-':'')+money(t.out);
+  $('income').textContent=money(t.inc); $('spent').textContent=money(t.out);
+  const pct=budget?Math.min(100,t.out/budget*100):0;
+  $('spentBudget').textContent=money(t.out); $('budgetTotal').textContent='of '+money(budget);
+  $('budgetBar').style.width=pct+'%'; $('budgetBar').style.background=pct>=100?'#b64a4a':pct>=90?'#c49a4c':'#d6b56d';
+  $('budgetPct').textContent=pct.toFixed(0)+'% used'; $('budgetRemain').textContent=money(budget-t.out)+' remaining';
+
+  const recent=cur.slice().sort((a,b)=>String(b.date).localeCompare(String(a.date)||'')||Number(b.id)-Number(a.id)).slice(0,5);
+  $('recent').innerHTML=recent.length?recent.map(transactionHtml).join(''):'<div class="empty">No transactions this month.</div>';
+  renderQuick();
+  await renderHistory(rows);
+  renderUpcoming(rows);
+  renderSavingsOverview();
+  renderSafeSpend(false,rows);
+  renderNetWorth(false,rows);
+  renderInsights(rows);
+  applyProfile();
+  applyLanguage();
+}
+
+function transactionHtml(x){
+  const sign=x.type==='in'?'+':(x.type==='out'?'-':'');
+  const cls=x.type==='in'?'in':x.type==='out'?'out':'';
+  return `<div class="tx"><div class="row between"><div class="grow"><div class="txname">${esc(x.title)}</div><small>${esc(x.category||x.type)} · ${esc(x.date)}</small></div><div class="amount ${cls}">${sign}${money(x.amount)}</div></div>${x.receipt?`<details><summary class="muted">View receipt</summary><img class="receipt" src="${URL.createObjectURL(x.receipt)}" alt="Receipt"></details>`:''}<div class="actions"><button class="btn-light btn-small" onclick="editTransaction(${x.id})">Edit</button><button class="btn-red btn-small" onclick="deleteTransactionConfirm(${x.id})">Delete</button></div></div>`;
+}
+
+async function renderHistory(rows){
+  if(!rows)rows=await allTransactions();
+  const m=$('monthFilter')?.value||monthNow(), filter=$('filter')?.value||'all', q=($('search')?.value||'').toLowerCase();
+  const list=rows.filter(x=>String(x.date||'').startsWith(m)&&(filter==='all'||x.type===filter)&&(x.title+' '+(x.category||'')).toLowerCase().includes(q)).sort((a,b)=>String(b.date).localeCompare(String(a.date))||Number(b.id)-Number(a.id));
+  $('count').textContent=list.length+' records';
+  $('list').innerHTML=list.length?list.map(transactionHtml).join(''):'<div class="empty">No transactions found.</div>';
+}
+
+function renderQuick(){
+  const favorites=collections.templates.filter(t=>t.favorite).concat(collections.templates.filter(t=>!t.favorite)).slice(0,8);
+  $('quickTemplates').innerHTML=(favorites.length?favorites:defaults.templates).map((t,i)=>`<button type="button" class="quick-card" data-template="${esc(t.id)}"><span>${esc(t.icon||'●')}</span><strong>${esc(t.name||'Petrol')}</strong></button>`).join('') || '<button type="button" class="quick-card" id="addTemplateQuick"><span>＋</span><strong>Add</strong></button>';
+  document.querySelectorAll('[data-template]').forEach(el=>el.onclick=()=>applyTemplate(el.dataset.template));
+  const add=$('addTemplateQuick');if(add)add.onclick=()=>openModule('templates');
+}
+
+function applyTemplate(id){
+  const t=collections.templates.find(x=>x.id===id);if(!t)return;
+  editingId=null;receiptBlob=null;$('type').value=t.type||'out';fillCategories();$('title').value=t.name||'';$('amount').value=t.amount||'';$('date').value=today();$('category').value=t.category||$('category').value;if(t.accountId)$('account').value=t.accountId;t.lastUsed=today();saveCollection('templates');show('add');
+}
+
+async function addOrUpdateTransaction(event){
+  event.prevent.preventDefault();
+}
+window.editTransaction=async id=>{
+  const x=await getTransaction(id); if(!x)return;
+  editingId=id;receiptBlob=null;$('type').value=x.type||'out';fillCategories();$('title').value=x.title||'';$('amount').value=x.amount||'';$('date').value=x.date||today();if(x.category)$('category').value=x.category;if(x.accountId)$('account').value=x.accountId;if(x.sourceAccountId)$('account').value=x.sourceAccountId;if(x.destinationAccountId)$('toAccount').value=x.destinationAccountId;
+  $('formTitle').textContent='Edit Transaction';$('saveBtn').textContent='Save changes';$('cancelEdit').classList.remove('hidden');
+  if(x.receipt){$('receiptPreview').src=URL.createObjectURL(x.receipt);$('receiptPreview').classList.remove('hidden')}show('add');
+};
+window.deleteTransactionConfirm=async id=>{if(confirm('Delete this transaction?')){await deleteTransaction(id);toast('Transaction deleted');await render()}};
+
+function show(tab){
+  document.querySelectorAll('main > section').forEach(s=>s.classList.add('hidden'));
+  $(tab)?.classList.remove('hidden');
+  document.querySelectorAll('.bottom-nav button').forEach(b=>b.classList.toggle('active',b.dataset.tab===tab));
+  if(tab==='calendar')renderCalendar();
+  if(tab==='budgets')renderBudgets();
+  if(tab==='templates')renderTemplates();
+  if(tab==='salary')renderSalary();
+  if(tab==='deductions')renderDeductions();
+  if(tab==='accounts')renderAccounts();
+  if(tab==='debt')renderDebt();
+  if(tab==='recurring')renderRecurring();
+  if(tab==='savings')renderSavings();
+  if(tab==='subscriptions')renderSubscriptions();
+  if(tab==='bnpl')renderBNPL();
+  if(tab==='safe')renderSafeSpend(true);
+  if(tab==='networth')renderNetWorth(true);
+  if(tab==='reports')renderReports();
+  if(tab==='settings')renderSettings();
+  if(tab==='more')renderMore();
+  if(tab==='planner')renderPlanner();
+  if(tab==='history')renderHistory();
+  window.scrollTo({top:0,behavior:'smooth'});
+}
+function openModule(id){show(id)}
+
+document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>show(b.dataset.tab));
+document.querySelectorAll('[data-nav]').forEach(b=>b.onclick=()=>show(b.dataset.nav));
+$('globalAdd').onclick=()=>show('add');$('profileChip').onclick=()=>show('settings');
+$('type').onchange=fillCategories;$('search').oninput=()=>renderHistory();$('filter').onchange=()=>renderHistory();$('monthFilter').onchange=()=>renderHistory();
+$('cancelEdit').onclick=()=>resetForm();
+$('receipt').onchange=e=>{const f=e.target.files[0];receiptBlob=f||null;if(f){$('receiptPreview').src=URL.createObjectURL(f);$('receiptPreview').classList.remove('hidden')}else $('receiptPreview').classList.add('hidden')};
+$('txForm').onsubmit=async e=>{
+  e.preventDefault();
+  const type=$('type').value, amount=Number($('amount').value), title=$('title').value.trim(), date=$('date').value;
+  if(!title||amount<=0||!date)return toast('Please enter valid transaction details.');
+  if(editingId){
+    const old=await getTransaction(editingId);
+    await putTransaction({...old,id:editingId,type,title,amount,date,category:type==='transfer'?'Transfer':$('category').value,accountId:type==='transfer'?$('account').value:$('account').value,sourceAccountId:type==='transfer'?$('account').value:undefined,destinationAccountId:type==='transfer'?$('toAccount').value:undefined,receipt:receiptBlob||old?.receipt||null});
+  }else{
+    await putTransaction({type,title,amount,date,category:type==='transfer'?'Transfer':$('category').value,accountId:$('account').value,sourceAccountId:type==='transfer'?$('account').value:undefined,destinationAccountId:type==='transfer'?$('toAccount').value:undefined,receipt:receiptBlob||null,createdAt:new Date().toISOString()});
+  }
+  toast('Transaction saved');resetForm();await render();show('history');
+};
+function resetForm(){editingId=null;receiptBlob=null;$('txForm').reset();$('date').value=today();$('formTitle').textContent='Add Transaction';$('saveBtn').textContent='Save transaction';$('cancelEdit').classList.add('hidden');$('receiptPreview').classList.add('hidden');fillCategories()}
+
+function openModal(title,body,footer=''){
+  $('modalTitle').textContent=title;$('modalBody').innerHTML=body+(footer?`<div class="actions">${footer}</div>`:'');$('modal').classList.remove('hidden');
+}
+$('modalClose').onclick=()=>$('modal').classList.add('hidden');$('modal').onclick=e=>{if(e.target=== $('modal'))$('modal').classList.add('hidden')};
+
+function renderMore(){
+  const modules=[
+    ['salary','Salary & Payday','Salary scheduling and history'],
+    ['deductions','Salary Deductions','EPF, SOCSO, EIS, PCB and custom'],
+    ['budgets','Budgets','Monthly, weekly and custom budgets'],
+    ['debt','Fixed Debt','Loans and monthly commitments'],
+    ['recurring','Recurring Expenses','Rules and upcoming payments'],
+    ['accounts','Accounts & Transfers','Cash, bank and e-wallet accounts'],
+    ['templates','Quick Templates','Reusable quick add cards'],
+    ['subscriptions','Subscriptions','Renewals and payment history'],
+    ['bnpl','BNPL','Instalments and settlements'],
+    ['calendar','Financial Calendar','Scheduled and completed events'],
+    ['safe','Safe-to-Spend','Available and reserved money'],
+    ['networth','Net Worth','Assets and liabilities'],
+    ['reports','Reports & PDF','Export real financial reports'],
+    ['settings','Settings & Backup','Profile, language and data']
+  ];
+  $('moduleList').innerHTML=modules.map(([id,title,sub])=>`<button type="button" class="module-link" data-open="${id}"><strong>${esc(title)}</strong><small>${esc(sub)}</small></button>`).join('');
+  document.querySelectorAll('[data-open]').forEach(b=>b.onclick=()=>openModule(b.dataset.open));
+}
+function renderPlanner(){
+  $('plannerGrid').innerHTML=[['salary','Salary & Payday'],['deductions','Deductions'],['budgets','Budget'],['safe','Safe-to-Spend'],['calendar','Calendar']].map(([id,title])=>`<button class="module-link" data-open="${id}"><strong>${esc(title)}</strong></button>`).join('');
+  document.querySelectorAll('[data-open]').forEach(b=>b.onclick=()=>openModule(b.dataset.open));
+}
+
+function renderUpcoming(rows=[]){
+  const events=[];
+  collections.incomes.filter(x=>x.date).forEach(x=>events.push({date:x.date,title:x.name,amount:x.amount,type:'income'}));
+  collections.debts.forEach(d=>d.nextPayment&&events.push({date:d.nextPayment,title:d.name,amount:d.monthlyInstalment,type:'debt'}));
+  collections.subscriptions.filter(s=>s.status!=='cancelled').forEach(s=>s.nextPayment&&events.push({date:s.nextPayment,title:s.name,amount:s.amount,type:'subscription'}));
+  collections.bnpl.forEach(p=>p.instalments?.forEach(i=>i.status!=='paid'&&events.push({date:i.date,title:p.purchaseName+' instalment',amount:i.amount,type:'bnpl'})));
+  collections.recurring.filter(r=>r.status!=='paused').forEach(r=>r.nextPayment&&events.push({date:r.nextPayment,title:r.name,amount:r.amount,type:'recurring'}));
+  const upcoming=events.filter(e=>e.date>=today()).sort((a,b)=>a.date.localeCompare(b.date)).slice(0,6);
+  $('upcoming').innerHTML=upcoming.length?upcoming.map(e=>`<div class="stat-row"><span><i class="event-dot" style="background:${e.type==='income'?'#16844b':'#d6b56d'}"></i>${esc(e.title)}<br><small>${esc(e.date)}</small></span><strong>${money(e.amount)}</strong></div>`).join(''):'<div class="empty">No upcoming payments.</div>';
+}
+function renderSavingsOverview(){
+  const sum=collections.savings.reduce((n,g)=>n+Number(g.saved||0),0),target=collections.savings.reduce((n,g)=>n+Number(g.target||0),0);
+  $('savingsOverview').innerHTML=`<div class="row between"><strong>${money(sum)}</strong><small>${target?Math.round(sum/target*100):0}% of ${money(target)}</small></div><div class="progress"><div class="bar" style="width:${target?Math.min(100,sum/target*100):0}%"></div></div>`;
+}
+function renderInsights(rows){
+  const cur=monthRows(rows,monthNow()),t=totals(cur);const max=budget?Math.round(t.out/budget*100):0;
+  const high=t.out>0?cur.filter(x=>x.type==='out').sort((a,b)=>b.amount-a.amount)[0]:null;
+  $('insights').innerHTML=`<div class="stat-row"><span>Budget usage</span><strong>${max}%</strong></div><div class="stat-row"><span>Largest expense</span><strong>${high?esc(high.title):'-'} ${high?money(high.amount):''}</strong></div><div class="stat-row"><span>Net this month</span><strong>${money(t.inc-t.out)}</strong></div>`;
+}
+
+function renderCalendar(){
+  const month=$('calendarMonth')?.value||monthNow();
+  const events=[];
+  collections.incomes.filter(i=>i.date?.startsWith(month)).forEach(i=>events.push({date:i.date,title:i.name,type:'Payday',color:'#16844b'}));
+  collections.debts.forEach(d=>d.nextPayment?.startsWith(month)&&events.push({date:d.nextPayment,title:d.name,type:'Debt',color:'#b64a4a'}));
+  collections.subscriptions.forEach(s=>s.nextPayment?.startsWith(month)&&s.status!=='cancelled'&&events.push({date:s.nextPayment,title:s.name,type:'Subscription',color:'#3b69a5'}));
+  collections.bnpl.forEach(p=>p.instalments?.filter(i=>i.date.startsWith(month)).forEach(i=>events.push({date:i.date,title:p.purchaseName,type:i.status==='paid'?'Paid instalment':'BNPL',color:'#d6b56d'})));
+  collections.recurring.forEach(r=>r.nextPayment?.startsWith(month)&&events.push({date:r.nextPayment,title:r.name,type:'Recurring',color:'#7a5fa5'}));
+  $('calendarModule').innerHTML=`<div class="cardhead"><h2>Financial Calendar</h2><input id="calendarMonth" type="month" value="${esc(month)}" style="width:auto"></div><div>${events.sort((a,b)=>a.date.localeCompare(b.date)).map(e=>`<div class="stat-row"><span><i class="event-dot" style="background:${e.color}"></i>${esc(e.title)}<br><small>${e.date} · ${e.type}</small></span></div>`).join('')||'<div class="empty">No events this month.</div>'}</div>`;
+  $('calendarMonth').onchange=renderCalendar;
+}
+
+function renderBudgets(){
+  const main=collections.budgets[0]||{amount:2000,period:'monthly',category:'All'};
+  $('budgetModule').innerHTML=`<div class="cardhead"><h2>Budget Management</h2><button id="budgetSave" class="btn-small">Save</button></div>
+    <label>Budget period</label><select id="budgetPeriod"><option value="monthly" ${main.period==='monthly'?'selected':''}>Monthly</option><option value="weekly" ${main.period==='weekly'?'selected':''}>Weekly</option><option value="payday" ${main.period==='payday'?'selected':''}>Payday cycle</option><option value="custom" ${main.period==='custom'?'selected':''}>Custom</option></select>
+    <label>Budget category</label><select id="budgetCategory"><option ${main.category==='All'?'selected':''}>All</option>${categories.out.map(c=>`<option ${main.category===c?'selected':''}>${c}</option>`).join('')}</select>
+    <label>Budget amount (RM)</label><input id="budgetAmount" type="number" min="0" step="0.01" value="${Number(main.amount||0)}">
+    <label>Alert thresholds</label><input id="budgetThresholds" value="${collections.budgetThresholds.join(', ')}" placeholder="50, 75, 90, 100">
+    <p class="notice">Alerts are calculated locally. Historical transactions are never changed when the budget cycle changes.</p>`;
+  $('budgetSave').onclick=async()=>{
+    const amount=Math.max(0,Number($('budgetAmount').value)||0);
+    collections.budgets=[{id:'main',name:'Main Budget',amount,period:$('budgetPeriod').value,category:$('budgetCategory').value}];
+    collections.budgetThresholds=$('budgetThresholds').value.split(',').map(x=>Number(x.trim())).filter(x=>x>0);
+    budget=amount;localStorage.setItem('myexpenses-budget',amount);await saveCollection('budgets');await saveCollection('budgetThresholds');await render();toast('Budget saved');
+  };
+}
+
+function renderTemplates(){
+  $('templateModule').innerHTML=`<div class="card"><div class="cardhead"><h2>Quick Add Templates</h2><button id="addTemplate" class="btn-small">Add template</button></div><div id="templateList"></div></div>`;
+  const draw=()=>{$('templateList').innerHTML=collections.templates.length?collections.templates.map(t=>`<div class="list-item"><div class="row between"><div><strong>${esc(t.icon||'●')} ${esc(t.name)}</strong><br><small>${esc(t.category)} · ${money(t.amount)}</small></div><div><button class="btn-light btn-small" data-template-edit="${esc(t.id)}">Edit</button> <button class="btn-red btn-small" data-template-delete="${esc(t.id)}">Delete</button></div></div></div>`).join(''):'<div class="empty">No templates yet.</div>';
+    document.querySelectorAll('[data-template-edit]').forEach(b=>b.onclick=()=>templateForm(b.dataset.templateEdit));
+    document.querySelectorAll('[data-template-delete]').forEach(b=>b.onclick=async()=>{if(confirm('Delete template? Previous transactions will remain.')){collections.templates=collections.templates.filter(t=>t.id!==b.dataset.templateDelete);await saveCollection('templates');draw();await render();toast('Template deleted')}})};
+  draw();$('addTemplate').onclick=()=>templateForm();
+}
+function templateForm(id){
+  const t=collections.templates.find(x=>x.id===id)||{name:'',type:'out',amount:'',category:'Food',accountId:'cash',description:'',icon:'●',favorite:false};
+  openModal(id?'Edit Template':'New Template',`<label>Name</label><input id="mtName" value="${esc(t.name)}"><label>Type</label><select id="mtType"><option value="out" ${t.type==='out'?'selected':''}>Expense</option><option value="in" ${t.type==='in'?'selected':''}>Income</option></select><label>Default amount</label><input id="mtAmount" type="number" min="0" step="0.01" value="${t.amount||''}"><label>Category</label><input id="mtCategory" value="${esc(t.category)}"><label>Icon</label><input id="mtIcon" value="${esc(t.icon||'●')}"><label>Colour</label><input id="mtColor" type="color" value="${esc(t.color||'#d6b56d')}"><label><input id="mtFavorite" type="checkbox" ${t.favorite?'checked':''}> Favourite</label>`);
+  $('modalBody').insertAdjacentHTML('beforeend','<div class="actions"><button id="mtSave">Save template</button></div>');
+  $('mtSave').onclick=async()=>{
+    const item={id:t.id||uid(),name:$('mtName').value.trim(),type:$('mtType').value,amount:Number($('mtAmount').value||0),category:$('mtCategory').value.trim(),accountId:t.accountId||'cash',description:t.description||'',icon:$('mtIcon').value||'●',color:$('mtColor').value,favorite:$('mtFavorite').checked,lastUsed:t.lastUsed||null};
+    if(!item.name)return toast('Template name is required.');
+    const i=collections.templates.findIndex(x=>x.id===item.id);i>=0?collections.templates[i]=item:collections.templates.push(item);
+    await saveCollection('templates');$('modal').classList.add('hidden');renderTemplates();await render();toast('Template saved');
+  };
+}
+
+function renderSalary(){
+  $('salaryModule').innerHTML=`<div class="card"><div class="cardhead"><h2>Salary & Payday Planner</h2><button id="addIncome" class="btn-small">Add schedule</button></div><div id="salaryList"></div></div>`;
+  const draw=()=>{$('salaryList').innerHTML=collections.incomes.length?collections.incomes.map(x=>`<div class="list-item"><div class="row between"><div><strong>${esc(x.name)}</strong><br><small>${esc(x.category)} · ${esc(x.date||'No date')} · ${esc(x.status||'scheduled')}</small></div><strong>${money(x.amount)}</strong></div><div class="actions"><button class="btn-light btn-small" data-income-confirm="${esc(x.id)}">Mark received</button><button class="btn-red btn-small" data-income-delete="${esc(x.id)}">Delete</button></div></div>`).join(''):'<div class="empty">No income sources.</div>';
+    document.querySelectorAll('[data-income-confirm]').forEach(b=>b.onclick=()=>confirmIncome(b.dataset.incomeConfirm));
+    document.querySelectorAll('[data-income-delete]').forEach(b=>b.onclick=async()=>{collections.incomes=collections.incomes.filter(x=>x.id!==b.dataset.incomeDelete);await saveCollection('incomes');draw();toast('Schedule deleted')})};draw();$('addIncome').onclick=()=>incomeForm();
+}
+function incomeForm(){
+  openModal('Income Schedule',`<label>Name</label><input id="miName" value="Monthly Salary"><label>Income category</label><select id="miCategory">${['Gaji','Allowance','Bonus','Overtime','Commission','Freelance','Side Income','Other'].map(x=>`<option>${x}</option>`).join('')}</select><label>Expected amount</label><input id="miAmount" type="number" step="0.01"><label>Expected date</label><input id="miDate" type="date"><label>Frequency</label><select id="miFrequency"><option value="monthly">Monthly</option><option value="weekly">Weekly</option><option value="twice_monthly">Twice monthly</option><option value="irregular">Irregular</option></select><label>Notes</label><textarea id="miNotes"></textarea>`);
+  $('modalBody').insertAdjacentHTML('beforeend','<div class="actions"><button id="miSave">Save schedule</button></div>');
+  $('miSave').onclick=async()=>{const item={id:uid(),name:$('miName').value.trim(),category:$('miCategory').value,amount:Number($('miAmount').value||0),date:$('miDate').value,frequency:$('miFrequency').value,accountId:'cash',notes:$('miNotes').value,status:'scheduled',actualAmount:0};if(!item.name||!item.date)return toast('Name and date are required.');collections.incomes.push(item);await saveCollection('incomes');$('modal').classList.add('hidden');renderSalary();await render();toast('Payday saved')};
+}
+async function confirmIncome(id){
+  const x=collections.incomes.find(i=>i.id===id);if(!x)return;
+  openModal('Confirm Salary Received',`<label>Actual amount</label><input id="miActual" type="number" step="0.01" value="${x.amount||''}"><label>Received date</label><input id="miReceived" type="date" value="${today()}"><label>Destination account</label><select id="miAccount">${collections.accounts.filter(a=>!a.archived).map(a=>`<option value="${a.id}">${esc(a.name)}</option>`).join('')}</select>`);
+  $('modalBody').insertAdjacentHTML('beforeend','<div class="actions"><button id="miConfirm">Create income transaction</button></div>');
+  $('miConfirm').onclick=async()=>{
+    const amount=Number($('miActual').value||0),date=$('miReceived').value,accountId=$('miAccount').value;
+    if(!amount||!date)return toast('Enter amount and date.');
+    const rows=await allTransactions();if(rows.some(r=>r.relatedId===id&&r.relatedType==='income'&&r.date===date&&r.amount===amount))return toast('This income was already recorded.');
+    await putTransaction({type:'in',title:x.name,amount,date,category:x.category,accountId,relatedId:id,relatedType:'income',createdAt:new Date().toISOString()});
+    x.status='received';x.actualAmount=amount;x.receivedDate=date;await saveCollection('incomes');$('modal').classList.add('hidden');renderSalary();await render();toast('Salary received');
+  };
+}
+
+function renderDeductions(){
+  $('deductionModule').innerHTML=`<div class="card"><div class="cardhead"><h2>Salary Deductions</h2><button id="addDeduction" class="btn-small">Add month</button></div><div id="deductionList"></div></div>`;
+  const draw=()=>{$('deductionList').innerHTML=collections.deductions.length?collections.deductions.map(d=>`<div class="list-item"><div class="row between"><strong>${esc(d.month)}</strong><strong>${money(d.gross-d.net)}</strong></div><small>Gross ${money(d.gross)} · Net ${money(d.net)}</small></div>`).join(''):'<div class="empty">No deduction records.</div>'};draw();
+  $('addDeduction').onclick=()=>{openModal('Monthly Salary Record',`<label>Month</label><input id="mdMonth" type="month" value="${monthNow()}"><label>Gross salary</label><input id="mdGross" type="number" step="0.01"><label>Net salary</label><input id="mdNet" type="number" step="0.01"><label>EPF / KWSP</label><input id="mdEPF" type="number" step="0.01"><label>SOCSO / PERKESO</label><input id="mdSOCSO" type="number" step="0.01"><label>EIS</label><input id="mdEIS" type="number" step="0.01"><label>PCB / Income tax</label><input id="mdPCB" type="number" step="0.01"><label>Other deductions</label><input id="mdOther" type="number" step="0.01">`);
+    $('modalBody').insertAdjacentHTML('beforeend','<div class="actions"><button id="mdSave">Save record</button></div>');
+    $('mdSave').onclick=async()=>{const gross=Number($('mdGross').value||0),net=Number($('mdNet').value||0);const d={id:uid(),month:$('mdMonth').value,gross,net,epf:Number($('mdEPF').value||0),socso:Number($('mdSOCSO').value||0),eis:Number($('mdEIS').value||0),pcb:Number($('mdPCB').value||0),other:Number($('mdOther').value||0)};collections.deductions=collections.deductions.filter(x=>x.month!==d.month);collections.deductions.push(d);await saveCollection('deductions');$('modal').classList.add('hidden');renderDeductions();toast('Deduction record saved')}
+  };
+}
+
+function renderAccounts(){
+  $('accountModule').innerHTML=`<div class="card"><div class="cardhead"><h2>Accounts & Wallets</h2><button id="addAccount" class="btn-small">Add account</button></div><div id="accountList"></div></div><div class="card"><div class="cardhead"><h2>Account Transfer</h2></div><label>From</label><select id="transferFrom">${collections.accounts.filter(a=>!a.archived).map(a=>`<option value="${a.id}">${esc(a.name)}</option>`).join('')}</select><label>To</label><select id="transferTo">${collections.accounts.filter(a=>!a.archived).map(a=>`<option value="${a.id}">${esc(a.name)}</option>`).join('')}</select><label>Amount</label><input id="transferAmount" type="number" min="0.01" step="0.01"><button id="makeTransfer" style="margin-top:12px;width:100%">Transfer</button></div>`;
+  $('accountList').innerHTML=collections.accounts.length?collections.accounts.map(a=>`<div class="list-item"><div class="row between"><div><strong>${esc(a.name)}</strong><br><small>${esc(a.type)}${a.archived?' · Archived':''}</small></div><strong>${money(a.opening||0)}</strong></div></div>`).join(''):'<div class="empty">No accounts.</div>';
+  $('addAccount').onclick=()=>{openModal('New Account',`<label>Name</label><input id="maName"><label>Type</label><select id="maType"><option>Cash</option><option>Bank account</option><option>E-wallet</option><option>Savings account</option><option>Custom</option></select><label>Opening balance</label><input id="maOpening" type="number" step="0.01" value="0">`);
+    $('modalBody').insertAdjacentHTML('beforeend','<div class="actions"><button id="maSave">Save account</button></div>');
+    $('maSave').onclick=async()=>{const name=$('maName').value.trim();if(!name)return toast('Account name required.');collections.accounts.push({id:uid(),name,type:$('maType').value,opening:Number($('maOpening').value||0),archived:false});await saveCollection('accounts');$('modal').classList.add('hidden');renderAccounts();fillAccounts();await render();toast('Account saved')}
+  };
+  $('makeTransfer').onclick=async()=>{const amount=Number($('transferAmount').value||0),source=$('transferFrom').value,destination=$('transferTo').value,date=today();if(!amount||source===destination)return toast('Enter a valid transfer.');const rows=await allTransactions();if(rows.some(r=>r.type==='transfer'&&r.amount===amount&&r.date===date&&r.sourceAccountId===source&&r.destinationAccountId===destination))return toast('This transfer was already recorded.');await putTransaction({type:'transfer',title:'Account transfer',amount,date,category:'Transfer',accountId:source,sourceAccountId:source,destinationAccountId:destination,createdAt:new Date().toISOString(),dedupeId:uid()});await render();renderAccounts();toast('Transfer saved')};
+}
+
+function renderDebt(){
+  $('debtModule').innerHTML=`<div class="card"><div class="cardhead"><h2>Fixed Debt & Commitments</h2><button id="addDebt" class="btn-small">Add debt</button></div><div id="debtList"></div></div>`;
+  const draw=()=>{$('debtList').innerHTML=collections.debtss?.length?'':'';};
+  const list=collections.debts;
+  $('debtList').innerHTML=list.length?list.map(d=>`<div class="list-item"><div class="row between"><div><strong>${esc(d.name)}</strong><br><small>${esc(d.lender)} · ${esc(d.status||'Upcoming')}</small></div><strong>${money(d.outstanding)}</strong></div><small>Instalment ${money(d.monthlyInstalment)} · Due ${esc(d.nextPayment||d.dueDate||'—')}</small><div class="actions"><button class="btn-light btn-small" data-debt-pay="${esc(d.id)}">Record payment</button><button class="btn-red btn-small" data-debt-delete="${esc(d.id)}">Delete</button></div></div>`).join(''):'<div class="empty">No debt records.</div>';
+  document.querySelectorAll('[data-debt-pay]').forEach(b=>b.onclick=()=>debtPayment(b.dataset.debtPay));
+  document.querySelectorAll('[data-debt-delete]').forEach(b=>b.onclick=async()=>{if(confirm('Delete this debt record?')){collections.debts=collections.debts.filter(d=>d.id!==b.dataset.debtDelete);await saveCollection('debts');renderDebt();toast('Debt deleted')}});
+  $('addDebt').onclick=()=>{openModal('New Debt',`<label>Debt name</label><input id="mdName"><label>Lender</label><input id="mdLender"><label>Original amount</label><input id="mdOriginal" type="number" step="0.01"><label>Outstanding balance</label><input id="mdOutstanding" type="number" step="0.01"><label>Monthly instalment</label><input id="mdInstalment" type="number" step="0.01"><label>Interest rate (%)</label><input id="mdInterest" type="number" step="0.01"><label>Due date</label><input id="mdDue" type="date"><label>Start date</label><input id="mdStart" type="date"><label>Notes</label><textarea id="mdNotes"></textarea>`);
+    $('modalBody').insertAdjacentHTML('beforeend','<div class="actions"><button id="mdSave">Save debt</button></div>');
+    $('mdSave').onclick=async()=>{const name=$('mdName').value.trim();if(!name)return toast('Debt name required.');collections.debts.push({id:uid(),name,lender:$('mdLender').value.trim(),original:Number($('mdOriginal').value||0),outstanding:Number($('mdOutstanding').value||0),monthlyInstalment:Number($('mdInstalment').value||0),interest:Number($('mdInterest').value||0),dueDate:$('mdDue').value,nextPayment:$('mdDue').value,startDate:$('mdStart').value,notes:$('mdNotes').value,status:'Upcoming',payments:[]});await saveCollection('debts');$('modal').classList.add('hidden');renderDebt();await render();toast('Debt saved')}
+  };
+}
+async function debtPayment(id){
+  const d=collections.debts.find(x=>x.id===id);if(!d)return;
+  openModal('Record Debt Payment',`<label>Total payment</label><input id="dpAmount" type="number" step="0.01" value="${d.monthlyInstalment||''}"><label>Principal</label><input id="dpPrincipal" type="number" step="0.01" value="${d.monthlyInstalment||''}"><label>Interest</label><input id="dpInterest" type="number" step="0.01" value="0"><label>Payment date</label><input id="dpDate" type="date" value="${today()}">`);
+  $('modalBody').insertAdjacentHTML('beforeend','<div class="actions"><button id="dpSave">Confirm payment</button></div>');
+  $('dpSave').onclick=async()=>{const amount=Number($('dpAmount').value||0),date=$('dpDate').value,principal=Number($('dpPrincipal').value||0);if(!amount||!date)return toast('Enter valid payment details.');
+    const rows=await allTransactions();if(rows.some(r=>r.relatedId===id&&r.relatedType==='debt'&&r.date===date&&r.amount===amount))return toast('This payment was already recorded.');
+    await putTransaction({type:'out',title:d.name+' payment',amount,date,category:'Debt',accountId:'cash',relatedId:id,relatedType:'debt',principalPaid:principal,interestPaid:Number($('dpInterest').value||0),createdAt:new Date().toISOString()});
+    d.outstanding=Math.max(0,Number(d.outstanding||0)-principal);d.payments=d.payments||[];d.payments.push({id:uid(),amount,date,principal,interest:Number($('dpInterest').value||0)});d.status='Paid';await saveCollection('debts');$('modal').classList.add('hidden');renderDebt();await render();toast('Debt payment recorded')};
+}
+
+function renderRecurring(){
+  $('recurringModule').innerHTML=`<div class="card"><div class="cardhead"><h2>Recurring Expenses</h2><button id="addRecurring" class="btn-small">Add schedule</button></div><div id="recurringList"></div></div>`;
+  $('recurringList').innerHTML=collections.recurring.length?collections.recurring.map(r=>`<div class="list-item"><div class="row between"><div><strong>${esc(r.name)}</strong><br><small>${esc(r.frequency)} · ${esc(r.nextPayment||'—')} · ${esc(r.status||'active')}</small></div><strong>${money(r.amount)}</strong></div><div class="actions"><button class="btn-light btn-small" data-recurring-toggle="${esc(r.id)}">${r.status==='paused'?'Resume':'Pause'}</button><button class="btn-red btn-small" data-recurring-delete="${esc(r.id)}">Delete</button></div></div>`).join(''):'<div class="empty">No recurring expenses.</div>';
+  document.querySelectorAll('[data-recurring-toggle]').forEach(b=>b.onclick=async()=>{const r=collections.recurring.find(x=>x.id===b.dataset.recurringToggle);r.status=r.status==='paused'?'active':'paused';await saveCollection('recurring');renderRecurring();toast(r.status==='paused'?'Schedule paused':'Schedule resumed')});
+  document.querySelectorAll('[data-recurring-delete]').forEach(b=>b.onclick=async()=>{collections.recurring=collections.recurring.filter(r=>r.id!==b.dataset.recurringDelete);await saveCollection('recurring');renderRecurring();toast('Schedule deleted')});
+  $('addRecurring').onclick=()=>{openModal('Recurring Expense',`<label>Name</label><input id="mrName"><label>Amount</label><input id="mrAmount" type="number" step="0.01"><label>Category</label><input id="mrCategory" value="Bills"><label>Frequency</label><select id="mrFrequency"><option value="daily">Daily</option><option value="weekly">Weekly</option><option value="monthly">Monthly</option><option value="yearly">Yearly</option><option value="custom">Custom</option></select><label>Start date</label><input id="mrStart" type="date" value="${today()}"><label>Next payment</label><input id="mrNext" type="date" value="${today()}">`);
+    $('modalBody').insertAdjacentHTML('beforeend','<div class="actions"><button id="mrSave">Save schedule</button></div>');
+    $('mrSave').onclick=async()=>{const name=$('mrName').value.trim();if(!name)return toast('Name required.');collections.recurring.push({id:uid(),name,amount:Number($('mrAmount').value||0),category:$('mrCategory').value,frequency:$('mrFrequency').value,startDate:$('mrStart').value,nextPayment:$('mrNext').value,status:'active'});await saveCollection('recurring');$('modal').classList.add('hidden');renderRecurring();await render();toast('Recurring expense saved')}
+  };
+}
+
+function renderSavings(){
+  $('savingsModule').innerHTML=`<div class="card"><div class="cardhead"><h2>Savings Goals</h2><button id="addGoal" class="btn-small">Add goal</button></div><div id="goalList"></div></div>`;
+  const draw=()=>{$('goalList').innerHTML=collections.savings.length?collections.savings.map(g=>`<div class="list-item"><div class="row between"><div><strong>${esc(g.name)}</strong><br><small>${esc(g.targetDate||'No target date')}</small></div><strong>${money(g.saved||0)} / ${money(g.target||0)}</strong></div><div class="progress"><div class="bar" style="width:${g.target?Math.min(100,g.saved/g.target*100):0}%"></div></div><div class="actions"><button class="btn-light btn-small" data-goal-add="${esc(g.id)}">Add contribution</button><button class="btn-red btn-small" data-goal-delete="${esc(g.id)}">Archive</button></div></div>`).join(''):'<div class="empty">No savings goals.</div>';
+    document.querySelectorAll('[data-goal-add]').forEach(b=>b.onclick=()=>savingsContribution(b.dataset.goalAdd));
+    document.querySelectorAll('[data-goal-delete]').forEach(b=>b.onclick=async()=>{collections.savings=collections.savings.filter(g=>g.id!==b.dataset.goalDelete);await saveCollection('savings');draw();await render();toast('Goal archived')})};draw();
+  $('addGoal').onclick=()=>{openModal('New Savings Goal',`<label>Goal name</label><input id="msName"><label>Target amount</label><input id="msTarget" type="number" step="0.01"><label>Current saved</label><input id="msSaved" type="number" step="0.01" value="0"><label>Target date</label><input id="msDate" type="date">`);
+    $('modalBody').insertAdjacentHTML('beforeend','<div class="actions"><button id="msSave">Save goal</button></div>');
+    $('msSave').onclick=async()=>{const name=$('msName').value.trim();if(!name)return toast('Goal name required.');collections.savings.push({id:uid(),name,target:Number($('msTarget').value||0),saved:Number($('msSaved').value||0),targetDate:$('msDate').value,contributions:[]});await saveCollection('savings');$('modal').classList.add('hidden');draw();await render();toast('Savings goal saved')}
+  };
+}
+function savingsContribution(id){
+  const g=collections.savings.find(x=>x.id===id);if(!g)return;
+  openModal('Savings Contribution',`<label>Amount</label><input id="sgAmount" type="number" step="0.01"><label>Date</label><input id="sgDate" type="date" value="${today()}"><label>Destination savings account or goal</label><input id="sgAccount" value="${esc(g.name)}">`);
+  $('modalBody').insertAdjacentHTML('beforeend','<div class="actions"><button id="sgSave">Record contribution</button></div>');
+  $('sgSave').onclick=async()=>{const amount=Number($('sgAmount').value||0);if(!amount)return toast('Enter an amount.');
+    g.saved=Number(g.saved||0)+amount;g.contributions=g.contributions||[];g.contributions.push({id:uid(),amount,date:$('sgDate').value});await saveCollection('savings');$('modal').classList.add('hidden');renderSavings();await render();toast('Contribution saved')};
+}
+
+function renderSubscriptions(){
+  $('subscriptionModule').innerHTML=`<div class="card"><div class="cardhead"><h2>Subscriptions</h2><button id="addSubscription" class="btn-small">Add subscription</button></div><div id="subscriptionList"></div></div>`;
+  const draw=()=>{$('subscriptionList').innerHTML=collections.subscriptions.length?collections.subscriptions.map(s=>`<div class="list-item"><div class="row between"><div><strong>${esc(s.name)}</strong><br><small>${esc(s.provider||'')} · ${esc(s.frequency)} · ${esc(s.status||'active')}</small></div><strong>${money(s.amount)}</strong></div><small>Next: ${esc(s.nextPayment||'—')}</small><div class="actions"><button class="btn-light btn-small" data-sub-confirm="${esc(s.id)}">Mark paid</button><button class="btn-red btn-small" data-sub-toggle="${esc(s.id)}">${s.status==='cancelled'?'Reactivate':'Cancel'}</button></div></div>`).join(''):'<div class="empty">No subscriptions.</div>';
+    document.querySelectorAll('[data-sub-confirm]').forEach(b=>b.onclick=()=>confirmSubscription(b.dataset.subConfirm));
+    document.querySelectorAll('[data-sub-toggle]').forEach(b=>b.onclick=async()=>{const s=collections.subscriptions.find(x=>x.id===b.dataset.subToggle);s.status=s.status==='cancelled'?'active':'cancelled';await saveCollection('subscriptions');draw();await render();toast(s.status==='cancelled'?'Subscription cancelled':'Subscription reactivated')})};draw();
+  $('addSubscription').onclick=()=>{openModal('New Subscription',`<label>Name</label><input id="msubName"><label>Provider</label><input id="msubProvider"><label>Amount</label><input id="msubAmount" type="number" step="0.01"><label>Frequency</label><select id="msubFrequency"><option value="monthly">Monthly</option><option value="weekly">Weekly</option><option value="quarterly">Quarterly</option><option value="yearly">Yearly</option><option value="custom">Custom</option></select><label>Next payment</label><input id="msubNext" type="date" value="${today()}">`);
+    $('modalBody').insertAdjacentHTML('beforeend','<div class="actions"><button id="msubSave">Save subscription</button></div>');
+    $('msubSave').onclick=async()=>{const name=$('msubName').value.trim();if(!name)return toast('Name required.');collections.subscriptions.push({id:uid(),name,provider:$('msubProvider').value.trim(),amount:Number($('msubAmount').value||0),frequency:$('msubFrequency').value,nextPayment:$('msubNext').value,status:'active',history:[]});await saveCollection('subscriptions');$('modal').classList.add('hidden');draw();await render();toast('Subscription saved')}
+  };
+}
+async function confirmSubscription(id){
+  const s=collections.subscriptions.find(x=>x.id===id);if(!s)return;
+  openModal('Confirm Subscription Payment',`<label>Paid amount</label><input id="subAmount" type="number" step="0.01" value="${s.amount||''}"><label>Payment date</label><input id="subDate" type="date" value="${today()}">`);
+  $('modalBody').insertAdjacentHTML('beforeend','<div class="actions"><button id="subSave">Record payment</button></div>');
+  $('subSave').onclick=async()=>{const amount=Number($('subAmount').value||0),date=$('subDate').value,rows=await allTransactions();if(!amount||!date)return toast('Enter valid payment details.');if(rows.some(r=>r.relatedId===id&&r.relatedType==='subscription'&&r.date===date&&r.amount===amount))return toast('This subscription payment was already recorded.');
+    await putTransaction({type:'out',title:s.name+' subscription',amount,date,category:'Subscriptions',accountId:'cash',relatedId:id,relatedType:'subscription',createdAt:new Date().toISOString()});s.history=s.history||[];s.history.push({id:uid(),amount,date});await saveCollection('subscriptions');$('modal').classList.add('hidden');renderSubscriptions();await render();toast('Subscription payment recorded')};
+}
+
+function renderBNPL(){
+  $('bnplModule').innerHTML=`<div class="card"><div class="cardhead"><h2>BNPL Purchases</h2><button id="addBNPL" class="btn-small">Add purchase</button></div><div id="bnplList"></div></div>`;
+  const draw=()=>{$('bnplList').innerHTML=collections.bnpl.length?collections.bnpl.map(p=>{const remaining=p.instalments?.filter(i=>i.status!=='paid').length||0;return `<div class="list-item"><div class="row between"><div><strong>${esc(p.provider)} · ${esc(p.purchaseName)}</strong><br><small>${remaining} instalments remaining · ${esc(p.status||'active')}</small></div><strong>${money(p.outstanding)}</strong></div><div class="actions"><button class="btn-light btn-small" data-bnpl-pay="${esc(p.id)}">Record payment</button><button class="btn-red btn-small" data-bnpl-delete="${esc(p.id)}">Delete</button></div></div>`}).join(''):'<div class="empty">No BNPL purchases.</div>';
+    document.querySelectorAll('[data-bnpl-pay]').forEach(b=>b.onclick=()=>bnplPayment(b.dataset.bnplPay));
+    document.querySelectorAll('[data-bnpl-delete]').forEach(b=>b.onclick=async()=>{if(confirm('Delete this BNPL record?')){collections.bnpl=collections.bnpl.filter(p=>p.id!==b.dataset.bnplDelete);await saveCollection('bnpl');draw();await render();toast('BNPL record deleted')}})};draw();
+  $('addBNPL').onclick=()=>{openModal('New BNPL Purchase',`<label>Provider</label><select id="mbProvider"><option>Atome</option><option>SPayLater</option><option>Grab PayLater</option><option>Custom</option></select><label>Purchase name</label><input id="mbName"><label>Purchase amount</label><input id="mbAmount" type="number" step="0.01"><label>Number of instalments</label><input id="mbCount" type="number" min="1" step="1" value="3"><label>First payment date</label><input id="mbFirst" type="date" value="${today()}"><label>Payment frequency</label><select id="mbFrequency"><option value="monthly">Monthly</option><option value="biweekly">Fortnightly</option><option value="weekly">Weekly</option></select>`);
+    $('modalBody').insertAdjacentHTML('beforeend','<div class="actions"><button id="mbSave">Save purchase</button></div>');
+    $('mbSave').onclick=async()=>{const name=$('mbName').value.trim(),amount=Number($('mbAmount').value||0),count=Math.max(1,parseInt($('mbCount').value||'1')),first=$('mbFirst').value;if(!name||amount<=0||!first)return toast('Enter valid BNPL details.');
+      const instalments=[];const start=new Date(first+'T00:00:00');for(let i=0;i<count;i++){const d=new Date(start);if($('mbFrequency').value==='monthly')d.setMonth(d.getMonth()+i);else d.setDate(d.getDate()+($('mbFrequency').value==='weekly'?7:14)*i);instalments.push({id:uid(),date:d.toISOString().slice(0,10),amount:Number((amount/count).toFixed(2)),status:'Upcoming'})}
+      collections.bnpl.push({id:uid(),provider:$('mbProvider').value,purchaseName:name,purchaseAmount:amount,outstanding:amount,instalmentAmount:Number((amount/count).toFixed(2)),count,frequency:$('mbFrequency').value,firstPayment:first,status:'active',instalments,history:[]});await saveCollection('bnpl');$('modal').classList.add('hidden');draw();await render();toast('BNPL purchase saved')};
+  };
+}
+async function bnplPayment(id){
+  const p=collections.bnpl.find(x=>x.id===id);if(!p)return;
+  const next=p.instalments?.find(i=>i.status!=='paid');openModal('Record BNPL Payment',`<label>Payment amount</label><input id="bpAmount" type="number" step="0.01" value="${next?.amount||p.instalmentAmount||''}"><label>Payment date</label><input id="bpDate" type="date" value="${today()}"><label>Instalment status</label><select id="bpStatus"><option value="paid">Paid</option><option value="partial">Partial</option></select>`);
+  $('modalBody').insertAdjacentHTML('beforeend','<div class="actions"><button id="bpSave">Confirm payment</button></div>');
+  $('bpSave').onclick=async()=>{const amount=Number($('bpAmount').value||0),date=$('bpDate').value;if(!amount||!date)return toast('Enter valid payment details.');
+    const rows=await allTransactions();if(rows.some(r=>r.relatedId===id&&r.relatedType==='bnpl'&&r.date===date&&r.amount===amount))return toast('This BNPL payment was already recorded.');
+    await putTransaction({type:'out',title:p.provider+' '+p.purchaseName+' instalment',amount,date,category:'BNPL',accountId:'cash',relatedId:id,relatedType:'bnpl',createdAt:new Date().toISOString()});
+    p.outstanding=Math.max(0,Number(p.outstanding||0)-amount);p.history=p.history||[];p.history.push({id:uid(),amount,date,status:$('bpStatus').value});if($('bpStatus').value==='paid'&&next)next.status='paid';else if(next)next.status='partial';if(p.outstanding===0)p.status='settled';await saveCollection('bnpl');$('modal').classList.add('hidden');renderBNPL();await render();toast('BNPL payment recorded')};
+}
+
+async function renderSafeSpend(full=false,rows=null){
+  rows=rows||await allTransactions();
+  const actual=collections.accounts.reduce((sum,a)=>{
+    if(a.archived)return sum;let balance=Number(a.opening||0);
+    rows.filter(r=>transactionAffectsAccount(r,a.id)).forEach(r=>{balance=applyAccountDelta(balance,r,a.id)});
+    return sum+balance;
+  },0);
+  const future=[];
+  collections.debts.forEach(d=>d.nextPayment>=today()&&future.push({label:d.name,amount:Number(d.monthlyInstalment||0)}));
+  collections.subscriptions.filter(s=>s.status!=='cancelled').forEach(s=>s.nextPayment>=today()&&future.push({label:s.name,amount:Number(s.amount||0)}));
+  collections.bnpl.forEach(p=>p.instalments?.forEach(i=>i.status!=='paid'&&i.date>=today()&&future.push({label:p.purchaseName,amount:Number(i.amount||0)})));
+  collections.recurring.filter(r=>r.status!=='paused').forEach(r=>r.nextPayment>=today()&&future.push({label:r.name,amount:Number(r.amount||0)}));
+  const commitments=future.reduce((n,x)=>n+x.amount,0);
+  const nextIncome=collections.incomes.filter(i=>i.status!=='received'&&i.date>=today()).sort((a,b)=>a.date.localeCompare(b.date))[0];
+  const days=nextIncome?Math.max(0,(new Date(nextIncome.date+'T00:00:00')-new Date(new Date().toISOString().slice(0,10)+'T00:00:00'))/86400000):30;
+  const savings=collections.savings.reduce((n,g)=>n+Math.max(0,(g.target||0)-(g.saved||0))*0.1,0);
+  const safe=Math.max(0,actual-commitments-savings);
+  $('safeSpend').textContent=money(safe);
+  if(full)$('safeModule').innerHTML=`<div class="cardhead"><h2>Safe-to-Spend</h2></div><div class="balance" style="color:var(--navy)">${money(safe)}</div><div class="stat-row"><span>Actual available balance</span><strong>${money(actual)}</strong></div><div class="stat-row"><span>Upcoming commitments</span><strong>${money(commitments)}</strong></div><div class="stat-row"><span>Suggested savings reserve</span><strong>${money(savings)}</strong></div><div class="stat-row"><span>Next payday</span><strong>${nextIncome?esc(nextIncome.date):'Not scheduled'} · ${Math.round(days)} days</strong></div><div class="stat-row"><span>Daily spending limit</span><strong>${money(days?safe/days:0)}</strong></div><div class="progress"><div class="bar" style="width:${actual?Math.min(100,commitments/actual*100):0}%"></div></div><p class="notice">${commitments>actual?'Projected balance may become negative. Review upcoming commitments.':'Future obligations are separate from actual scheduled income.'}</p>`;
+}
+
+async function renderNetWorth(full=false,rows=null){
+  rows=rows||await allTransactions();
+  const accountAssets=collections.accounts.filter(a=>!a.archived).reduce((n,a)=>{
+    let b=Number(a.opening||0);rows.filter(r=>transactionAffectsAccount(r,a.id)).forEach(r=>{b=applyAccountDelta(b,r,a.id)});return n+b;
+  },0);
+  const savings=collections.savings.reduce((n,g)=>n+Number(g.saved||0),0);
+  const manualAssets=collections.assets.reduce((n,a)=>n+Number(a.value||0),0);
+  const debtLiabilities=collections.debts.reduce((n,d)=>n+Number(d.outstanding||0),0)+collections.bnpl.reduce((n,p)=>n+Number(p.outstanding||0),0)+collections.liabilities.reduce((n,l)=>n+Number(l.outstanding||0),0);
+  const net=accountAssets+savings+manualAssets-debtLiabilities;
+  $('netWorth').textContent=money(net);
+  if(full)$('networthModule').innerHTML=`<div class="card"><div class="cardhead"><h2>Net Worth</h2><button id="addAsset" class="btn-small">Add asset</button></div><div class="balance" style="color:var(--navy)">${money(net)}</div><div class="stat-row"><span>Accounts</span><strong>${money(accountAssets)}</strong></div><div class="stat-row"><span>Savings</span><strong>${money(savings)}</strong></div><div class="stat-row"><span>Manual assets</span><strong>${money(manualAssets)}</strong></div><div class="stat-row"><span>Liabilities</span><strong>${money(debtLiabilities)}</strong></div></div>`;
+  if(full&&$('addAsset'))$('addAsset').onclick=()=>{openModal('New Asset',`<label>Asset name</label><input id="naName"><label>Type</label><select id="naType"><option>Cash</option><option>Investment</option><option>Vehicle</option><option>Property</option><option>Other</option></select><label>Current value</label><input id="naValue" type="number" step="0.01">`);
+    $('modalBody').insertAdjacentHTML('beforeend','<div class="actions"><button id="naSave">Save asset</button></div>');
+    $('naSave').onclick=async()=>{const name=$('naName').value.trim();if(!name)return toast('Asset name required.');collections.assets.push({id:uid(),name,type:$('naType').value,value:Number($('naValue').value||0)});await saveCollection('assets');$('modal').classList.add('hidden');renderNetWorth(true);toast('Asset saved')}
+  };
+}
+
+async function renderReports(){
+  const rows=await allTransactions(),month=$('reportMonth')?.value||monthNow();
+  const cur=monthRows(rows,month),t=totals(cur);
+  const categoriesOut={};cur.filter(r=>r.type==='out').forEach(r=>categoriesOut[r.category||'Other']=(categoriesOut[r.category||'Other']||0)+Number(r.amount||0));
+  $('reportsModule').innerHTML=`<div class="card"><div class="cardhead"><h2>Financial Reports</h2><button id="printReport" class="btn-small">Export PDF</button></div><label>Month</label><input id="reportMonth" type="month" value="${esc(month)}"><div class="stat-row"><span>Income</span><strong>${money(t.inc)}</strong></div><div class="stat-row"><span>Expenses</span><strong>${money(t.out)}</strong></div><div class="stat-row"><span>Net cashflow</span><strong>${money(t.inc-t.out)}</strong></div><h3 style="margin-top:18px;font-size:14px">Expense breakdown</h3>${Object.entries(categoriesOut).sort((a,b)=>b[1]-a[1]).map(([c,v])=>`<div class="stat-row"><span>${esc(c)}</span><strong>${money(v)}</strong></div>`).join('')||'<div class="empty">No expense data.</div>'}</div>`;
+  $('reportMonth').onchange=renderReports;$('printReport').onclick=()=>window.print();
+}
+
+function renderSettings(){
+  $('settingsModule').innerHTML=`<div class="card"><h2>Profile</h2><div class="row"><span id="settingsAvatar" class="avatar">${esc(initials(collections.profile.name))}</span><div class="grow"><label>Display name</label><input id="profileNameInput" value="${esc(collections.profile.name||'MyBelanja')}"></div></div><label>Profile picture</label><input id="profilePicture" type="file" accept="image/*"><div class="actions"><button id="profileSave" class="btn-small">Save profile</button><button id="profileRemove" class="btn-light btn-small">Remove picture</button></div></div>
+  <div class="card"><h2>Language / Bahasa</h2><div class="actions"><button id="setBM" class="btn-small">Bahasa Melayu</button><button id="setEN" class="${lang==='en'?'':'btn-light'} btn-small">English</button></div></div>
+  <div class="card"><h2>Data & Backup</h2><p class="muted">All financial records, profile information and receipt images are stored locally on this device.</p><div class="actions"><button id="exportBackup" class="btn-small">Export backup</button><button id="importBackup" class="btn-light btn-small">Restore backup</button><input id="backupFile" type="file" accept="application/json,.json" class="hidden"></div><p class="notice" style="margin-top:12px">Restore validates the file, downloads a safety backup of current data, and requires confirmation before replacement.</p></div>
+  <div class="card"><h2>Notifications</h2><label><input id="notifBudget" type="checkbox" ${collections.notificationPrefs.budget?'checked':''}> Budget and safe-to-spend alerts</label><label><input id="notifDebt" type="checkbox" ${collections.notificationPrefs.debt?'checked':''}> Debt and BNPL reminders</label><label><input id="notifPayday" type="checkbox" ${collections.notificationPrefs.payday?'checked':''}> Payday reminders</label><button id="notifSave" class="btn-small" style="margin-top:10px">Save preferences</button></div>
+  <div class="card"><h2>About MyBelanja</h2><p><strong>MyBelanja</strong><br><small>Designed and developed by GOBROKE STUDIO.</small></p><p class="muted">BUILDING IDEAS. SPENDING WISELY.</p></div>`;
+  $('profilePicture').onchange=async e=>{const f=e.target.files[0];if(!f)return;collections.profile.picture=f;await saveCollection('profile');$('settingsAvatar').innerHTML='<img src="'+URL.createObjectURL(f)+'" alt="Profile" style="width:42px;height:42px;border-radius:50%;object-fit:cover">';
+  };
+  $('profileSave').onclick=async()=>{collections.profile.name=$('profileNameInput').value.trim()||'MyBelanja';await saveCollection('profile');applyProfile();toast('Profile saved')};
+  $('profileRemove').onclick=async()=>{collections.profile.picture=null;$('profilePicture').value='';await saveCollection('profile');applyProfile();renderSettings();toast('Profile picture removed')};
+  $('setBM').onclick=()=>setLanguage('ms');$('setEN').onclick=()=>setLanguage('en');
+  $('notifSave').onclick=async()=>{collections.notificationPrefs={...collections.notificationPrefs,budget:$('notifBudget').checked,debt:$('notifDebt').checked,payday:$('notifPayday').checked};await saveCollection('notificationPrefs');toast('Notification preferences saved')};
+  $('exportBackup').onclick=exportBackup;$('importBackup').onclick=()=>$('backupFile').click();$('backupFile').onchange=restoreBackup;
+}
+function initials(name){return String(name||'MB').split(/\s+/).slice(0,2).map(x=>x[0]||'').join('').toUpperCase()}
+function applyProfile(){
+  const name=collections.profile?.name||'MyBelanja';$('profileName').textContent=name;const av=$('avatar');
+  av.innerHTML='';
+  if(collections.profile?.picture instanceof Blob){const img=document.createElement('img');img.src=URL.createObjectURL(collections.profile.picture);img.alt='Profile';img.style.cssText='width:42px;height:42px;border-radius:50%;object-fit:cover';av.appendChild(img)}else av.textContent=initials(name);
+  $('greeting').textContent=new Date().getHours()<12?'Good morning':new Date().getHours()<18?'Good afternoon':'Good evening';
+}
+
+async function blobToData(blob){
+  return await new Promise((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(r.result);r.onerror=reject;r.readAsDataURL(blob)});
+}
+function dataToBlob(value){
+  if(typeof value!=='string'||!value.startsWith('data:'))return null;
+  const [head,data]=value.split(',');
+  const mime=(head.match(/:(.*?);/)||[])[1]||'application/octet-stream';
+  const binary=atob(data);const bytes=new Uint8Array(binary.length);for(let i=0;i<binary.length;i++)bytes[i]=binary.charCodeAt(i);return new Blob([bytes],{type:mime});
+}
+function downloadBlob(blob,name){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},1500)}
+
+async function exportBackup(){
+  const transactions=await allTransactions();const encoded=[];
+  for(const tx of transactions){const copy={...tx};if(tx.receipt)copy.receiptData=await blobToData(tx.receipt);delete copy.receipt;encoded.push(copy)}
+  const collectionSnapshot={};
+  for(const key of Object.keys(defaults))collectionSnapshot[key]=collections[key];
+  for(const [key,value] of Object.entries(collectionSnapshot)){if(value instanceof Blob)collectionSnapshot[key]=await blobToData(value)}
+  const profileCopy={...collections.profile};if(collections.profile.picture instanceof Blob)profileCopy.pictureData=await blobToData(collections.profile.picture);delete profileCopy.picture;
+  collectionSnapshot.profile=profileCopy;
+  const payload={app:'MyBelanja',version:2,previousApp:'MyExpenses',exportedAt:new Date().toISOString(),budget,language:lang,transactions:encoded,collections:collectionSnapshot,settings:{budget,language:lang}};
+  downloadBlob(new Blob([JSON.stringify(payload,null,2)],{type:'application/json'}),'mybelanja-backup-'+today()+'.json');toast('Backup exported');
+}
+
+async function restoreBackup(event){
+  const file=event.target.files[0];event.target.value='';if(!file)return;
+  try{
+    const data=JSON.parse(await file.text());
+    if(!['MyBelanja','MyExpenses'].includes(data.app)||!Array.isArray(data.transactions))throw new Error('Invalid MyBelanja backup file');
+    if(!confirm('Restore this backup and replace current records? A safety backup will be downloaded first.'))return;
+    await exportBackup();
+    const txStore=db.transaction(TX_STORE,'readwrite').objectStore(TX_STORE);await new Promise((res,rej)=>{const r=txStore.clear();r.onsuccess=res;r.onerror=()=>rej(r.error)});
+    for(const x of data.transactions){const copy={...x};delete copy.receiptData;if(x.receiptData)copy.receipt=dataToBlob(x.receiptData);await putTransaction(copy)}
+    if(data.collections){
+      for(const [key,value] of Object.entries(data.collections)){let restored=value;if(key==='profile'&&value.pictureData){restored={...value,picture:dataToBlob(value.pictureData)};delete restored.pictureData}collections[key]=restored;await saveCollection(key)}
+    }
+    budget=Number(data.budget||data.settings?.budget||collections.budgets?.[0]?.amount||2000);localStorage.setItem('myexpenses-budget',budget);
+    lang=data.language||data.settings?.language||'ms';localStorage.setItem('myexpenses-language',lang);
+    await loadCollections();await render();toast('Backup restored successfully');
+  }catch(error){alert('Restore failed: '+error.message)}
+}
+
+$('ocrButton').onclick=()=>{openModal('Receipt Details','<p class="notice">Automatic OCR is not always available offline. Enter the details manually.</p><label>Merchant / description</label><input id="ocrTitle" value="'+esc($('title').value)+'"><label>Amount (RM)</label><input id="ocrAmount" type="number" step="0.01" value="'+esc($('amount').value)+'"><label>Date</label><input id="ocrDate" type="date" value="'+esc($('date').value)+'">');
+  $('modalBody').insertAdjacentHTML('beforeend','<div class="actions"><button id="ocrApply">Apply details</button></div>');
+  $('ocrApply').onclick=()=>{$('title').value=$('ocrTitle').value;$('amount').value=$('ocrAmount').value;$('date').value=$('ocrDate').value;$('modal').classList.add('hidden')}
+};
+
+function setLanguage(next){
+  lang=next;localStorage.setItem('myexpenses-language',next);location.reload();
+}
+const en={
+  totalBalance:'Total Balance',monthlyIncome:'Monthly Income',monthlyExpenses:'Monthly Expenses',budgetProgress:'Monthly Budget',manage:'Manage',quickAdd:'Quick Add',recentTransactions:'Recent Transactions',viewAll:'View all',safeToSpend:'Safe-to-Spend',netWorth:'Net Worth',upcoming:'Upcoming Payments',insights:'Financial Insights',savings:'Savings Overview',addTransaction:'Add Transaction',transactionType:'Transaction type',expense:'Expense',income:'Income',transfer:'Transfer',transactionName:'Transaction name',amount:'Amount (RM)',date:'Date',category:'Category',account:'Account',toAccount:'To account',receipt:'Receipt image (optional)',ocrManual:'Manual OCR / enter details',saveTransaction:'Save transaction',cancel:'Cancel',transactionHistory:'Transaction History',searchPlaceholder:'Search transactions or categories',all:'All',financeTools:'Finance Tools',home:'Home',history:'History',plan:'Plan',more:'More',calendar:'Calendar'
+};
+function applyLanguage(){
+  document.documentElement.lang=lang==='en'?'en':'ms';
+  if(lang==='en')document.querySelectorAll('[data-i18n]').forEach(el=>{const key=el.dataset.i18n;if(en[key])el.textContent=en[key]});
+  if(lang==='en')document.querySelectorAll('[data-i18n-placeholder]').forEach(el=>{const key=el.dataset.i18nPlaceholder;if(key==='searchPlaceholder')el.placeholder=en.searchPlaceholder});
+}
+
+async function start(){
+  await openDB();await loadCollections();
+  $('date').value=today();$('monthFilter').value=monthNow();
+  fillCategories();applyProfile();applyLanguage();
+  await render();
+  $('splash').classList.add('done');$('app').setAttribute('aria-hidden','false');
+  setTimeout(()=>{$('splash').remove()},600);
+  if('serviceWorker'in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('./sw.js').catch(()=>{});
+}
+start().catch(error=>alert('Unable to open local storage: '+error.message));
