@@ -4,6 +4,9 @@ const DATA_STORE='collections';
 let db, editingId=null, receiptBlob=null, budget=0, lang='ms';
 let appearance=localStorage.getItem('myexpenses-theme')||'system';
 let collections={};
+const DELETE_QUEUE_KEY='mybelanja-pending-transaction-deletes-v1';
+const DELETE_UNDO_MS=8000;
+const deleteTimers=new Map();
 const defaults={
   profile:{name:'MyBelanja',picture:null},
   accounts:[{id:'cash',name:'Cash',type:'Cash',opening:0,archived:false}],
@@ -25,15 +28,63 @@ const defaults={
 };
 
 const $=id=>document.getElementById(id);
-const today=()=>new Date().toISOString().slice(0,10);
+const today=()=>{
+  const date=new Date();
+  return dateValue(date);
+};
+function dateValue(date){return `${date.getFullYear()}-${String(date.getMonth()+1).padStart(2,'0')}-${String(date.getDate()).padStart(2,'0')}`}
 const monthNow=()=>today().slice(0,7);
 const uid=()=>Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,8);
-const money=n=>'RM'+Number(n||0).toLocaleString('en-MY',{minimumFractionDigits:2,maximumFractionDigits:2});
+const money=n=>'RM '+Number(n||0).toLocaleString('en-MY',{minimumFractionDigits:2,maximumFractionDigits:2});
+function formatDate(value){
+  if(!value)return '—';
+  const date=new Date(`${String(value).slice(0,10)}T12:00:00`);
+  if(Number.isNaN(date.getTime()))return String(value);
+  return new Intl.DateTimeFormat(lang==='en'?'en-GB':'ms-MY',{day:'2-digit',month:'2-digit',year:'numeric'}).format(date);
+}
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const monthRows=(rows,m)=>rows.filter(x=>String(x.date||'').startsWith(m));
 const totals=rows=>({inc:rows.filter(x=>x.type==='in').reduce((s,x)=>s+Number(x.amount||0),0),out:rows.filter(x=>x.type==='out').reduce((s,x)=>s+Number(x.amount||0),0)});
 
-function toast(message){const el=$('toast');el.textContent=message;el.classList.add('show');clearTimeout(toast.t);toast.t=setTimeout(()=>el.classList.remove('show'),2400)}
+function haptic(kind='selection'){
+  if(!('vibrate'in navigator))return;
+  const duration=kind==='warning'?28:kind==='success'?16:8;
+  try{navigator.vibrate(duration)}catch{}
+}
+function toast(message,{action,label='Undo',duration=2400,tone=''}={}){
+  const el=$('toast');el.replaceChildren();
+  const text=document.createElement('span');text.className='toast-message';text.textContent=message;el.appendChild(text);
+  if(action){
+    const button=document.createElement('button');button.type='button';button.className='toast-action';button.textContent=label;
+    button.onclick=async()=>{clearTimeout(toast.t);el.classList.remove('show');await action()};
+    el.appendChild(button);
+  }
+  el.dataset.tone=tone;el.classList.add('show');clearTimeout(toast.t);toast.t=setTimeout(()=>el.classList.remove('show'),duration);
+}
+function emptyState({title,description,actionLabel,actionTab,actionId,icon='inbox'}){
+  const icons={
+    inbox:'<path d="M4 5h16l2 9v5H2v-5l2-9Zm-2 9h6l2 3h4l2-3h6"/>',
+    search:'<circle cx="10.8" cy="10.8" r="6.8"/><path d="m16 16 5 5"/>',
+    chart:'<path d="M4 20V4m0 16h17M8 16v-4m5 4V7m5 9v-7"/>',
+    debt:'<path d="M4 7h16M4 12h10M4 17h7"/><circle cx="18" cy="17" r="3"/>',
+    savings:'<path d="M4 12a8 8 0 1 0 2.3-5.7L4 8.5M4 4v4.5h4.5M12 8v4l3 2"/>'
+  };
+  const cta=actionTab?`<button type="button" class="empty-action" data-empty-nav="${esc(actionTab)}"${actionId?` data-empty-action="${esc(actionId)}"`:''}>${esc(actionLabel||'Get started')}</button>`:'';
+  return `<div class="empty-state"><span class="empty-art"><svg viewBox="0 0 24 24" aria-hidden="true">${icons[icon]||icons.inbox}</svg></span><strong>${esc(title)}</strong><p>${esc(description)}</p>${cta}</div>`;
+}
+function skeletonMarkup(rows=3){
+  return `<div class="skeleton-list" aria-label="Loading content" role="status">${Array.from({length:rows},()=>'<div class="skeleton-row"><i class="skeleton-circle"></i><span class="skeleton-lines"><i></i><i></i></span><i class="skeleton-value"></i></div>').join('')}</div>`;
+}
+function setSkeleton(elementId,rows=3){const element=$(elementId);if(element)element.innerHTML=skeletonMarkup(rows)}
+function readDeleteQueue(){
+  try{
+    const value=JSON.parse(localStorage.getItem(DELETE_QUEUE_KEY)||'{}');
+    return value&&typeof value==='object'&&!Array.isArray(value)?value:{};
+  }catch{return {}}
+}
+function writeDeleteQueue(queue){localStorage.setItem(DELETE_QUEUE_KEY,JSON.stringify(queue))}
+function pendingDelete(id){return Object.prototype.hasOwnProperty.call(readDeleteQueue(),String(id))}
+function activeTransactions(rows){const queue=readDeleteQueue();return rows.filter(row=>!queue[String(row.id)])}
 function openDB(){
   return new Promise((resolve,reject)=>{
     const request=indexedDB.open(DB,2);
@@ -112,7 +163,8 @@ function applyAccountDelta(balance, transaction, accountId){
 }
 
 async function render(){
-  const rows=await allTransactions();
+  setSkeleton('recent',2);setSkeleton('cashflowChart',2);setSkeleton('list',3);
+  const rows=activeTransactions(await allTransactions());
   const m=monthNow();
   const cur=monthRows(rows,m);
   const t=totals(cur);
@@ -133,10 +185,11 @@ async function render(){
   const pct=budget?Math.min(100,t.out/budget*100):0;
   $('spentBudget').textContent=money(t.out); $('budgetTotal').textContent='of '+money(budget);
   $('budgetBar').style.width=pct+'%'; $('budgetBar').style.background=pct>=100?'#b64a4a':pct>=90?'#c49a4c':'#d6b56d';
-  $('budgetPct').textContent=pct.toFixed(0)+'% used'; $('budgetRemain').textContent=money(budget-t.out)+' remaining';
+  $('budgetPct').textContent=pct.toFixed(0)+'% used'; $('budgetRemain').textContent=money(Math.max(0,budget-t.out));
 
   const recent=cur.slice().sort((a,b)=>String(b.date).localeCompare(String(a.date)||'')||Number(b.id)-Number(a.id)).slice(0,5);
-  $('recent').innerHTML=recent.length?recent.map(transactionHtml).join(''):'<div class="empty">No transactions this month.</div>';
+  $('recent').innerHTML=recent.length?recent.map(transactionHtml).join(''):emptyState({title:'No transactions yet',description:'Your recent activity will appear here after you add a transaction.',actionLabel:'Add transaction',actionTab:'add',icon:'inbox'});
+  wireTransactionGestures($('recent'));
   renderQuick();
   await renderHistory(rows);
   renderUpcoming(rows);
@@ -152,8 +205,43 @@ function transactionHtml(x){
   const sign=x.type==='in'?'+':(x.type==='out'?'-':'');
   const cls=x.type==='in'?'in':x.type==='out'?'out':'';
   const category=x.category||x.type;
-  return `<div class="tx"><button type="button" class="tx-main" onclick="showTransactionDetails(${Number(x.id)})"><span class="category-icon">${categorySvg(category,x.type)}</span><span class="grow"><span class="txname">${esc(x.title)}</span><small>${esc(category)} · ${esc(x.date)}${x.receipt?' · Receipt':''}</small></span><span class="amount ${cls}">${sign}${money(x.amount)}</span></button><div class="actions"><button class="btn-light btn-small" onclick="editTransaction(${Number(x.id)})">Edit</button><button class="btn-red btn-small" onclick="deleteTransactionConfirm(${Number(x.id)})">Delete</button></div></div>`;
+  const id=Number(x.id);
+  return `<div class="tx" data-transaction-id="${id}"><div class="tx-swipe-actions" aria-label="Transaction actions"><button type="button" class="swipe-edit" aria-label="Edit ${esc(x.title)}" onclick="event.stopPropagation();editTransaction(${id})">${actionIcon('edit')}<span>Edit</span></button><button type="button" class="swipe-delete" aria-label="Delete ${esc(x.title)}" onclick="event.stopPropagation();deleteTransactionConfirm(${id})">${actionIcon('delete')}<span>Delete</span></button></div><div class="tx-content"><button type="button" class="tx-main" onclick="if(!this.closest('.tx').classList.contains('swiped'))showTransactionDetails(${id})"><span class="category-icon">${categorySvg(category,x.type)}</span><span class="grow"><span class="txname">${esc(x.title)}</span><small>${esc(category)} · ${formatDate(x.date)}${x.receipt?' · Receipt':''}</small></span><span class="amount ${cls}">${sign}${money(x.amount)}</span></button><div class="actions"><button class="btn-light btn-small" onclick="editTransaction(${id})">Edit</button><button class="btn-red btn-small" onclick="deleteTransactionConfirm(${id})">Delete</button></div></div></div>`;
 }
+function actionIcon(name){
+  const paths={edit:'<path d="m4 16.5-.8 4.3 4.3-.8L20 7.5 16.5 4 4 16.5Z"/><path d="m14.8 5.7 3.5 3.5"/>',delete:'<path d="M4 7h16M10 11v6m4-6v6M6 7l1 14h10l1-14M9 7V4h6v3"/>'};
+  return `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${paths[name]}</svg>`;
+}
+function wireTransactionGestures(container){
+  container.querySelectorAll('.tx-main').forEach(card=>{
+    if(card.dataset.swipeBound)return;
+    card.dataset.swipeBound='true';
+    let startX=0,startY=0,lastX=0,horizontal=false;
+    card.addEventListener('pointerdown',event=>{
+      if(event.pointerType!=='touch')return;
+      startX=lastX=event.clientX;startY=event.clientY;horizontal=false;
+    },{passive:true});
+    card.addEventListener('pointermove',event=>{
+      if(event.pointerType!=='touch'||!startX)return;
+      const dx=event.clientX-startX,dy=event.clientY-startY;
+      if(!horizontal&&Math.abs(dx)>10&&Math.abs(dx)>Math.abs(dy))horizontal=true;
+      if(horizontal&&dx<0){event.preventDefault();lastX=dx;card.closest('.tx').classList.add('swiping')}
+    },{passive:false});
+    card.addEventListener('pointerup',event=>{
+      if(event.pointerType!=='touch'||!startX)return;
+      const tx=card.closest('.tx');
+      if(horizontal&&lastX<-52){tx.classList.add('swiped');haptic('selection');}
+      else if(horizontal){tx.classList.remove('swiped')}
+      tx.classList.remove('swiping');startX=0;lastX=0;horizontal=false;
+    },{passive:true});
+    card.addEventListener('pointercancel',()=>{card.closest('.tx').classList.remove('swiping');startX=0;lastX=0;horizontal=false},{passive:true});
+  });
+}
+document.addEventListener('click',event=>{
+  if(!event.target.closest('.tx'))document.querySelectorAll('.tx.swiped').forEach(tx=>tx.classList.remove('swiped'));
+  const action=event.target.closest('[data-empty-nav]');
+  if(action){show(action.dataset.emptyNav);if(action.dataset.emptyAction)setTimeout(()=>$(action.dataset.emptyAction)?.click(),0)}
+});
 
 function categorySvg(category,type='out'){
   const key=String(category||'').toLowerCase();
@@ -177,7 +265,7 @@ function categorySvg(category,type='out'){
 window.showTransactionDetails=async id=>{
   const x=await getTransaction(id);if(!x)return;
   const receipt=x.receipt instanceof Blob?`<img class="receipt detail-receipt" src="${URL.createObjectURL(x.receipt)}" alt="Receipt for ${esc(x.title)}">`:'';
-  openModal('Transaction details',`<div class="detail-amount ${x.type==='in'?'in':x.type==='out'?'out':''}">${x.type==='in'?'+':x.type==='out'?'-':''}${money(x.amount)}</div><div class="detail-row"><span>Title</span><strong>${esc(x.title)}</strong></div><div class="detail-row"><span>Category</span><strong>${esc(x.category||x.type)}</strong></div><div class="detail-row"><span>Date</span><strong>${esc(x.date)}</strong></div><div class="detail-row"><span>Type</span><strong>${esc(x.type)}</strong></div>${x.description?`<div class="detail-row"><span>Notes</span><strong>${esc(x.description)}</strong></div>`:''}${receipt}`);
+  openModal('Transaction details',`<div class="detail-amount ${x.type==='in'?'in':x.type==='out'?'out':''}">${x.type==='in'?'+':x.type==='out'?'-':''}${money(x.amount)}</div><div class="detail-row"><span>Title</span><strong>${esc(x.title)}</strong></div><div class="detail-row"><span>Category</span><strong>${esc(x.category||x.type)}</strong></div><div class="detail-row"><span>Date</span><strong>${formatDate(x.date)}</strong></div><div class="detail-row"><span>Type</span><strong>${esc(x.type)}</strong></div>${x.description?`<div class="detail-row"><span>Notes</span><strong>${esc(x.description)}</strong></div>`:''}${receipt}`);
 };
 
 function renderCashflowChart(rows,target='cashflowChart'){
@@ -199,13 +287,21 @@ function renderCashflowChart(rows,target='cashflowChart'){
 }
 
 async function renderHistory(rows){
-  if(!rows)rows=await allTransactions();
+  if(!rows){if(!$('list').children.length)setSkeleton('list',3);rows=await allTransactions()}
+  rows=activeTransactions(rows);
   const m=$('monthFilter')?.value||monthNow(), filter=$('filter')?.value||'all', q=($('search')?.value||'').toLowerCase();
   const list=rows.filter(x=>String(x.date||'').startsWith(m)&&(filter==='all'||x.type===filter)&&(x.title+' '+(x.category||'')).toLowerCase().includes(q)).sort((a,b)=>String(b.date).localeCompare(String(a.date))||Number(b.id)-Number(a.id));
   $('count').textContent=list.length+' records';
-  if(!list.length){$('list').innerHTML='<div class="empty">No transactions found.</div>';return}
+  if(!list.length){
+    const searched=Boolean(q);
+    $('list').innerHTML=emptyState(searched
+      ?{title:'No matching transactions',description:'Try a different search or clear the current filters.',icon:'search'}
+      :{title:'No transactions for this month',description:'Add an income or expense to start your history.',actionLabel:'Add transaction',actionTab:'add',icon:'inbox'});
+    return;
+  }
   const grouped=list.reduce((groups,tx)=>{(groups[tx.date] ||= []).push(tx);return groups},{});
   $('list').innerHTML=Object.entries(grouped).map(([date,items])=>`<section class="tx-date-group"><h3>${esc(formatDateHeading(date))}<span>${items.length}</span></h3>${items.map(transactionHtml).join('')}</section>`).join('');
+  wireTransactionGestures($('list'));
 }
 
 function formatDateHeading(date){
@@ -215,7 +311,7 @@ function formatDateHeading(date){
   const todayDate=new Date(`${today()}T00:00:00`),yesterday=new Date(todayDate);yesterday.setDate(yesterday.getDate()-1);
   if(d.getTime()===todayDate.getTime())return lang==='en'?'Today':'Hari ini';
   if(d.getTime()===yesterday.getTime())return lang==='en'?'Yesterday':'Semalam';
-  return d.toLocaleDateString(lang==='en'?'en-MY':'ms-MY',{weekday:'long',day:'numeric',month:'long',year:'numeric'});
+  return formatDate(date);
 }
 
 function renderQuick(){
@@ -239,9 +335,71 @@ window.editTransaction=async id=>{
   $('formTitle').textContent='Edit Transaction';$('saveBtn').textContent='Save changes';$('cancelEdit').classList.remove('hidden');
   if(x.receipt){$('receiptPreview').src=URL.createObjectURL(x.receipt);$('receiptPreview').classList.remove('hidden')}show('add');
 };
-window.deleteTransactionConfirm=async id=>{if(confirm('Delete this transaction?')){await deleteTransaction(id);toast('Transaction deleted');await render()}};
+window.deleteTransactionConfirm=async id=>{
+  const transaction=await getTransaction(id);
+  if(!transaction||pendingDelete(id))return;
+  const message=`Delete "${transaction.title}" (${money(transaction.amount)}, ${formatDate(transaction.date)})? You can undo this for 8 seconds.`;
+  haptic('warning');
+  if(!confirm(message))return;
+  const queue=readDeleteQueue(),expiresAt=Date.now()+DELETE_UNDO_MS;
+  queue[String(id)]=expiresAt;writeDeleteQueue(queue);
+  schedulePendingDelete(id,expiresAt);
+  await render();
+  const count=Object.keys(queue).length;
+  toast(count>1?`${count} transactions deleted`:`"${transaction.title}" deleted`,{label:count>1?'Undo all':'Undo',duration:DELETE_UNDO_MS,action:()=>count>1?undoPendingDeletes():undoDelete(id),tone:'warning'});
+};
+function schedulePendingDelete(id,expiresAt){
+  const key=String(id),old=deleteTimers.get(key);if(old)clearTimeout(old);
+  const timer=setTimeout(async()=>{
+    try{
+      const queue=readDeleteQueue();
+      if(!queue[key])return;
+      if(queue[key]>Date.now()){schedulePendingDelete(key,queue[key]);return}
+      await deleteTransaction(Number(key));
+      delete queue[key];writeDeleteQueue(queue);deleteTimers.delete(key);
+      if(document.querySelector('.view:not(.hidden)')?.id==='history'||document.querySelector('.view:not(.hidden)')?.id==='home')await render();
+    }catch(error){toast(`Could not finish deleting transaction: ${error.message}`,{duration:5000,tone:'warning'})}
+  },Math.max(0,expiresAt-Date.now()));
+  deleteTimers.set(key,timer);
+}
+async function undoDelete(id){
+  const key=String(id),queue=readDeleteQueue();
+  if(!queue[key])return;
+  const timer=deleteTimers.get(key);if(timer)clearTimeout(timer);
+  deleteTimers.delete(key);delete queue[key];writeDeleteQueue(queue);
+  haptic('success');await render();toast('Transaction restored');
+}
+async function undoPendingDeletes(){
+  const queue=readDeleteQueue(),ids=Object.keys(queue);
+  if(!ids.length)return;
+  ids.forEach(id=>{const timer=deleteTimers.get(id);if(timer)clearTimeout(timer);deleteTimers.delete(id)});
+  clearPendingDeleteQueue();haptic('success');await render();toast(`${ids.length} transactions restored`);
+}
+async function recoverPendingDeletes(){
+  const queue=readDeleteQueue();
+  for(const [id,expiresAt] of Object.entries(queue)){
+    if(!Number.isFinite(expiresAt)){delete queue[id];continue}
+    if(expiresAt<=Date.now()){
+      await deleteTransaction(Number(id));delete queue[id];
+    }else schedulePendingDelete(id,expiresAt);
+  }
+  writeDeleteQueue(queue);
+}
+async function showPendingDeleteUndo(){
+  const queue=readDeleteQueue(),latest=Object.entries(queue).sort((a,b)=>b[1]-a[1])[0];
+  if(!latest)return;
+  const [id,expiresAt]=latest,transaction=await getTransaction(Number(id));
+  if(!transaction||expiresAt<=Date.now())return;
+  const count=Object.keys(queue).length;
+  toast(count>1?`${count} transactions deleted`:`"${transaction.title}" deleted`,{label:count>1?'Undo all':'Undo',duration:expiresAt-Date.now(),action:()=>count>1?undoPendingDeletes():undoDelete(id),tone:'warning'});
+}
+function clearPendingDeleteQueue(){
+  for(const timer of deleteTimers.values())clearTimeout(timer);
+  deleteTimers.clear();localStorage.removeItem(DELETE_QUEUE_KEY);
+}
 
 function show(tab){
+  haptic('selection');
   document.querySelectorAll('main > section').forEach(s=>s.classList.add('hidden'));
   $(tab)?.classList.remove('hidden');
   document.querySelectorAll('.bottom-nav button').forEach(b=>b.classList.toggle('active',b.dataset.tab===tab));
@@ -256,9 +414,9 @@ function show(tab){
   if(tab==='savings')renderSavings();
   if(tab==='subscriptions')renderSubscriptions();
   if(tab==='bnpl')renderBNPL();
-  if(tab==='safe')renderSafeSpend(true);
-  if(tab==='networth')renderNetWorth(true);
-  if(tab==='reports')renderReports();
+  if(tab==='safe'){setSkeleton('safeModule',3);renderSafeSpend(true)}
+  if(tab==='networth'){setSkeleton('networthModule',3);renderNetWorth(true)}
+  if(tab==='reports'){setSkeleton('reportsModule',4);renderReports()}
   if(tab==='settings')renderSettings();
   if(tab==='more')renderMore();
   if(tab==='planner')renderPlanner();
@@ -283,7 +441,7 @@ $('txForm').onsubmit=async e=>{
   }else{
     await putTransaction({type,title,amount,date,category:type==='transfer'?'Transfer':$('category').value,accountId:$('account').value,sourceAccountId:type==='transfer'?$('account').value:undefined,destinationAccountId:type==='transfer'?$('toAccount').value:undefined,receipt:receiptBlob||null,createdAt:new Date().toISOString()});
   }
-  toast('Transaction saved');resetForm();await render();show('history');
+  haptic('success');toast('Transaction saved');resetForm();await render();show('history');
 };
 function resetForm(){editingId=null;receiptBlob=null;$('txForm').reset();$('date').value=today();$('formTitle').textContent='Add Transaction';$('saveBtn').textContent='Save transaction';$('cancelEdit').classList.add('hidden');$('receiptPreview').classList.add('hidden');fillCategories()}
 
@@ -325,11 +483,11 @@ function renderUpcoming(rows=[]){
   collections.bnpl.forEach(p=>p.instalments?.forEach(i=>i.status!=='paid'&&events.push({date:i.date,title:p.purchaseName+' instalment',amount:i.amount,type:'bnpl'})));
   collections.recurring.filter(r=>r.status!=='paused').forEach(r=>r.nextPayment&&events.push({date:r.nextPayment,title:r.name,amount:r.amount,type:'recurring'}));
   const upcoming=events.filter(e=>e.date>=today()).sort((a,b)=>a.date.localeCompare(b.date)).slice(0,6);
-  $('upcoming').innerHTML=upcoming.length?upcoming.map(e=>`<div class="stat-row"><span><i class="event-dot" style="background:${e.type==='income'?'#16844b':'#d6b56d'}"></i>${esc(e.title)}<br><small>${esc(e.date)}</small></span><strong>${money(e.amount)}</strong></div>`).join(''):'<div class="empty">No upcoming payments.</div>';
+  $('upcoming').innerHTML=upcoming.length?upcoming.map(e=>`<div class="stat-row"><span><i class="event-dot" style="background:${e.type==='income'?'#16844b':'#d6b56d'}"></i>${esc(e.title)}<br><small>${formatDate(e.date)}</small></span><strong>${money(e.amount)}</strong></div>`).join(''):emptyState({title:'Nothing due soon',description:'Upcoming bills, debt payments and income dates will show here.',actionLabel:'View calendar',actionTab:'calendar',icon:'chart'});
 }
 function renderSavingsOverview(){
   const sum=collections.savings.reduce((n,g)=>n+Number(g.saved||0),0),target=collections.savings.reduce((n,g)=>n+Number(g.target||0),0);
-  $('savingsOverview').innerHTML=`<div class="row between"><strong>${money(sum)}</strong><small>${target?Math.round(sum/target*100):0}% of ${money(target)}</small></div><div class="progress"><div class="bar" style="width:${target?Math.min(100,sum/target*100):0}%"></div></div>`;
+  $('savingsOverview').innerHTML=collections.savings.length?`<div class="row between"><strong>${money(sum)}</strong><small>${target?Math.round(sum/target*100):0}% of ${money(target)}</small></div><div class="progress"><div class="bar" style="width:${target?Math.min(100,sum/target*100):0}%"></div></div>`:emptyState({title:'Start a savings goal',description:'Track progress toward an emergency fund or something you are planning for.',actionLabel:'Create a goal',actionTab:'savings',icon:'savings'});
 }
 function renderInsights(rows){
   const cur=monthRows(rows,monthNow()),t=totals(cur);const max=budget?Math.round(t.out/budget*100):0;
@@ -345,7 +503,7 @@ function renderCalendar(){
   collections.subscriptions.forEach(s=>s.nextPayment?.startsWith(month)&&s.status!=='cancelled'&&events.push({date:s.nextPayment,title:s.name,type:'Subscription',color:'#3b69a5'}));
   collections.bnpl.forEach(p=>p.instalments?.filter(i=>i.date.startsWith(month)).forEach(i=>events.push({date:i.date,title:p.purchaseName,type:i.status==='paid'?'Paid instalment':'BNPL',color:'#d6b56d'})));
   collections.recurring.forEach(r=>r.nextPayment?.startsWith(month)&&events.push({date:r.nextPayment,title:r.name,type:'Recurring',color:'#7a5fa5'}));
-  $('calendarModule').innerHTML=`<div class="cardhead"><h2>Financial Calendar</h2><input id="calendarMonth" type="month" value="${esc(month)}" style="width:auto"></div><div>${events.sort((a,b)=>a.date.localeCompare(b.date)).map(e=>`<div class="stat-row"><span><i class="event-dot" style="background:${e.color}"></i>${esc(e.title)}<br><small>${e.date} · ${e.type}</small></span></div>`).join('')||'<div class="empty">No events this month.</div>'}</div>`;
+  $('calendarModule').innerHTML=`<div class="cardhead"><h2>Financial Calendar</h2><input id="calendarMonth" type="month" value="${esc(month)}" style="width:auto"></div><div>${events.sort((a,b)=>a.date.localeCompare(b.date)).map(e=>`<div class="stat-row"><span><i class="event-dot" style="background:${e.color}"></i>${esc(e.title)}<br><small>${formatDate(e.date)} · ${e.type}</small></span></div>`).join('')||emptyState({title:'No events this month',description:'Your scheduled paydays and upcoming commitments will appear in the calendar.',actionTab:'debt',actionLabel:'Add a commitment',icon:'chart'})}</div>`;
   $('calendarMonth').onchange=renderCalendar;
 }
 
@@ -386,7 +544,7 @@ function templateForm(id){
 
 function renderSalary(){
   $('salaryModule').innerHTML=`<div class="card"><div class="cardhead"><h2>Salary & Payday Planner</h2><button id="addIncome" class="btn-small">Add schedule</button></div><div id="salaryList"></div></div>`;
-  const draw=()=>{$('salaryList').innerHTML=collections.incomes.length?collections.incomes.map(x=>`<div class="list-item"><div class="row between"><div><strong>${esc(x.name)}</strong><br><small>${esc(x.category)} · ${esc(x.date||'No date')} · ${esc(x.status||'scheduled')}</small></div><strong>${money(x.amount)}</strong></div><div class="actions"><button class="btn-light btn-small" data-income-confirm="${esc(x.id)}">Mark received</button><button class="btn-red btn-small" data-income-delete="${esc(x.id)}">Delete</button></div></div>`).join(''):'<div class="empty">No income sources.</div>';
+  const draw=()=>{$('salaryList').innerHTML=collections.incomes.length?collections.incomes.map(x=>`<div class="list-item"><div class="row between"><div><strong>${esc(x.name)}</strong><br><small>${esc(x.category)} · ${x.date?formatDate(x.date):'No date'} · ${esc(x.status||'scheduled')}</small></div><strong>${money(x.amount)}</strong></div><div class="actions"><button class="btn-light btn-small" data-income-confirm="${esc(x.id)}">Mark received</button><button class="btn-red btn-small" data-income-delete="${esc(x.id)}">Delete</button></div></div>`).join(''):emptyState({title:'No income schedules',description:'Add your next payday or another income source to plan ahead.',actionLabel:'Add schedule',actionTab:'salary',actionId:'addIncome',icon:'chart'});
     document.querySelectorAll('[data-income-confirm]').forEach(b=>b.onclick=()=>confirmIncome(b.dataset.incomeConfirm));
     document.querySelectorAll('[data-income-delete]').forEach(b=>b.onclick=async()=>{collections.incomes=collections.incomes.filter(x=>x.id!==b.dataset.incomeDelete);await saveCollection('incomes');draw();toast('Schedule deleted')})};draw();$('addIncome').onclick=()=>incomeForm();
 }
@@ -431,7 +589,7 @@ function renderDebt(){
   $('debtModule').innerHTML=`<div class="card"><div class="cardhead"><h2>Fixed Debt & Commitments</h2><button id="addDebt" class="btn-small">Add debt</button></div><div id="debtList"></div></div>`;
   const draw=()=>{$('debtList').innerHTML=collections.debtss?.length?'':'';};
   const list=collections.debts;
-  $('debtList').innerHTML=list.length?list.map(d=>`<div class="list-item"><div class="row between"><div><strong>${esc(d.name)}</strong><br><small>${esc(d.lender)} · ${esc(d.status||'Upcoming')}</small></div><strong>${money(d.outstanding)}</strong></div><small>Instalment ${money(d.monthlyInstalment)} · Due ${esc(d.nextPayment||d.dueDate||'—')}</small><div class="actions"><button class="btn-light btn-small" data-debt-pay="${esc(d.id)}">Record payment</button><button class="btn-red btn-small" data-debt-delete="${esc(d.id)}">Delete</button></div></div>`).join(''):'<div class="empty">No debt records.</div>';
+  $('debtList').innerHTML=list.length?list.map(d=>`<div class="list-item"><div class="row between"><div><strong>${esc(d.name)}</strong><br><small>${esc(d.lender)} · ${esc(d.status||'Upcoming')}</small></div><strong>${money(d.outstanding)}</strong></div><small>Instalment ${money(d.monthlyInstalment)} · Due ${formatDate(d.nextPayment||d.dueDate)}</small><div class="actions"><button class="btn-light btn-small" data-debt-pay="${esc(d.id)}">Record payment</button><button class="btn-red btn-small" data-debt-delete="${esc(d.id)}">Delete</button></div></div>`).join(''):emptyState({title:'No debts or commitments',description:'Add a recurring payment or debt to keep due dates in view.',actionLabel:'Add debt',actionTab:'debt',actionId:'addDebt',icon:'debt'});
   document.querySelectorAll('[data-debt-pay]').forEach(b=>b.onclick=()=>debtPayment(b.dataset.debtPay));
   document.querySelectorAll('[data-debt-delete]').forEach(b=>b.onclick=async()=>{if(confirm('Delete this debt record?')){collections.debts=collections.debts.filter(d=>d.id!==b.dataset.debtDelete);await saveCollection('debts');renderDebt();toast('Debt deleted')}});
   $('addDebt').onclick=()=>{openModal('New Debt',`<label>Debt name</label><input id="mdName"><label>Lender</label><input id="mdLender"><label>Original amount</label><input id="mdOriginal" type="number" step="0.01"><label>Outstanding balance</label><input id="mdOutstanding" type="number" step="0.01"><label>Monthly instalment</label><input id="mdInstalment" type="number" step="0.01"><label>Interest rate (%)</label><input id="mdInterest" type="number" step="0.01"><label>Due date</label><input id="mdDue" type="date"><label>Start date</label><input id="mdStart" type="date"><label>Notes</label><textarea id="mdNotes"></textarea>`);
@@ -451,9 +609,9 @@ async function debtPayment(id){
 
 function renderRecurring(){
   $('recurringModule').innerHTML=`<div class="card"><div class="cardhead"><h2>Recurring Expenses</h2><button id="addRecurring" class="btn-small">Add schedule</button></div><div id="recurringList"></div></div>`;
-  $('recurringList').innerHTML=collections.recurring.length?collections.recurring.map(r=>`<div class="list-item"><div class="row between"><div><strong>${esc(r.name)}</strong><br><small>${esc(r.frequency)} · ${esc(r.nextPayment||'—')} · ${esc(r.status||'active')}</small></div><strong>${money(r.amount)}</strong></div><div class="actions"><button class="btn-light btn-small" data-recurring-toggle="${esc(r.id)}">${r.status==='paused'?'Resume':'Pause'}</button><button class="btn-red btn-small" data-recurring-delete="${esc(r.id)}">Delete</button></div></div>`).join(''):'<div class="empty">No recurring expenses.</div>';
+  $('recurringList').innerHTML=collections.recurring.length?collections.recurring.map(r=>`<div class="list-item"><div class="row between"><div><strong>${esc(r.name)}</strong><br><small>${esc(r.frequency)} · ${formatDate(r.nextPayment)} · ${esc(r.status||'active')}</small></div><strong>${money(r.amount)}</strong></div><div class="actions"><button class="btn-light btn-small" data-recurring-toggle="${esc(r.id)}">${r.status==='paused'?'Resume':'Pause'}</button><button class="btn-red btn-small" data-recurring-delete="${esc(r.id)}">Delete</button></div></div>`).join(''):emptyState({title:'No recurring expenses',description:'Add recurring bills so you can keep track of their next due dates.',actionLabel:'Add schedule',actionTab:'recurring',actionId:'addRecurring',icon:'chart'});
   document.querySelectorAll('[data-recurring-toggle]').forEach(b=>b.onclick=async()=>{const r=collections.recurring.find(x=>x.id===b.dataset.recurringToggle);r.status=r.status==='paused'?'active':'paused';await saveCollection('recurring');renderRecurring();toast(r.status==='paused'?'Schedule paused':'Schedule resumed')});
-  document.querySelectorAll('[data-recurring-delete]').forEach(b=>b.onclick=async()=>{collections.recurring=collections.recurring.filter(r=>r.id!==b.dataset.recurringDelete);await saveCollection('recurring');renderRecurring();toast('Schedule deleted')});
+  document.querySelectorAll('[data-recurring-delete]').forEach(b=>b.onclick=async()=>{const item=collections.recurring.find(r=>r.id===b.dataset.recurringDelete);if(!item||!confirm(`Delete recurring expense "${item.name}"?`))return;collections.recurring=collections.recurring.filter(r=>r.id!==b.dataset.recurringDelete);await saveCollection('recurring');renderRecurring();toast('Schedule deleted')});
   $('addRecurring').onclick=()=>{openModal('Recurring Expense',`<label>Name</label><input id="mrName"><label>Amount</label><input id="mrAmount" type="number" step="0.01"><label>Category</label><input id="mrCategory" value="Bills"><label>Frequency</label><select id="mrFrequency"><option value="daily">Daily</option><option value="weekly">Weekly</option><option value="monthly">Monthly</option><option value="yearly">Yearly</option><option value="custom">Custom</option></select><label>Start date</label><input id="mrStart" type="date" value="${today()}"><label>Next payment</label><input id="mrNext" type="date" value="${today()}">`);
     $('modalBody').insertAdjacentHTML('beforeend','<div class="actions"><button id="mrSave">Save schedule</button></div>');
     $('mrSave').onclick=async()=>{const name=$('mrName').value.trim();if(!name)return toast('Name required.');collections.recurring.push({id:uid(),name,amount:Number($('mrAmount').value||0),category:$('mrCategory').value,frequency:$('mrFrequency').value,startDate:$('mrStart').value,nextPayment:$('mrNext').value,status:'active'});await saveCollection('recurring');$('modal').classList.add('hidden');renderRecurring();await render();toast('Recurring expense saved')}
@@ -462,9 +620,9 @@ function renderRecurring(){
 
 function renderSavings(){
   $('savingsModule').innerHTML=`<div class="card"><div class="cardhead"><h2>Savings Goals</h2><button id="addGoal" class="btn-small">Add goal</button></div><div id="goalList"></div></div>`;
-  const draw=()=>{$('goalList').innerHTML=collections.savings.length?collections.savings.map(g=>`<div class="list-item"><div class="row between"><div><strong>${esc(g.name)}</strong><br><small>${esc(g.targetDate||'No target date')}</small></div><strong>${money(g.saved||0)} / ${money(g.target||0)}</strong></div><div class="progress"><div class="bar" style="width:${g.target?Math.min(100,g.saved/g.target*100):0}%"></div></div><div class="actions"><button class="btn-light btn-small" data-goal-add="${esc(g.id)}">Add contribution</button><button class="btn-red btn-small" data-goal-delete="${esc(g.id)}">Archive</button></div></div>`).join(''):'<div class="empty">No savings goals.</div>';
+  const draw=()=>{$('goalList').innerHTML=collections.savings.length?collections.savings.map(g=>`<div class="list-item"><div class="row between"><div><strong>${esc(g.name)}</strong><br><small>${g.targetDate?formatDate(g.targetDate):'No target date'}</small></div><strong>${money(g.saved||0)} / ${money(g.target||0)}</strong></div><div class="progress"><div class="bar" style="width:${g.target?Math.min(100,g.saved/g.target*100):0}%"></div></div><div class="actions"><button class="btn-light btn-small" data-goal-add="${esc(g.id)}">Add contribution</button><button class="btn-red btn-small" data-goal-delete="${esc(g.id)}">Archive</button></div></div>`).join(''):emptyState({title:'No savings goals yet',description:'Create a goal and record contributions as you make progress.',actionLabel:'Create goal',actionTab:'savings',actionId:'addGoal',icon:'savings'});
     document.querySelectorAll('[data-goal-add]').forEach(b=>b.onclick=()=>savingsContribution(b.dataset.goalAdd));
-    document.querySelectorAll('[data-goal-delete]').forEach(b=>b.onclick=async()=>{collections.savings=collections.savings.filter(g=>g.id!==b.dataset.goalDelete);await saveCollection('savings');draw();await render();toast('Goal archived')})};draw();
+    document.querySelectorAll('[data-goal-delete]').forEach(b=>b.onclick=async()=>{const goal=collections.savings.find(g=>g.id===b.dataset.goalDelete);if(!goal||!confirm(`Archive savings goal "${goal.name}"?`))return;collections.savings=collections.savings.filter(g=>g.id!==b.dataset.goalDelete);await saveCollection('savings');draw();await render();toast('Goal archived')})};draw();
   $('addGoal').onclick=()=>{openModal('New Savings Goal',`<label>Goal name</label><input id="msName"><label>Target amount</label><input id="msTarget" type="number" step="0.01"><label>Current saved</label><input id="msSaved" type="number" step="0.01" value="0"><label>Target date</label><input id="msDate" type="date">`);
     $('modalBody').insertAdjacentHTML('beforeend','<div class="actions"><button id="msSave">Save goal</button></div>');
     $('msSave').onclick=async()=>{const name=$('msName').value.trim();if(!name)return toast('Goal name required.');collections.savings.push({id:uid(),name,target:Number($('msTarget').value||0),saved:Number($('msSaved').value||0),targetDate:$('msDate').value,contributions:[]});await saveCollection('savings');$('modal').classList.add('hidden');draw();await render();toast('Savings goal saved')}
@@ -480,7 +638,7 @@ function savingsContribution(id){
 
 function renderSubscriptions(){
   $('subscriptionModule').innerHTML=`<div class="card"><div class="cardhead"><h2>Subscriptions</h2><button id="addSubscription" class="btn-small">Add subscription</button></div><div id="subscriptionList"></div></div>`;
-  const draw=()=>{$('subscriptionList').innerHTML=collections.subscriptions.length?collections.subscriptions.map(s=>`<div class="list-item"><div class="row between"><div><strong>${esc(s.name)}</strong><br><small>${esc(s.provider||'')} · ${esc(s.frequency)} · ${esc(s.status||'active')}</small></div><strong>${money(s.amount)}</strong></div><small>Next: ${esc(s.nextPayment||'—')}</small><div class="actions"><button class="btn-light btn-small" data-sub-confirm="${esc(s.id)}">Mark paid</button><button class="btn-red btn-small" data-sub-toggle="${esc(s.id)}">${s.status==='cancelled'?'Reactivate':'Cancel'}</button></div></div>`).join(''):'<div class="empty">No subscriptions.</div>';
+  const draw=()=>{$('subscriptionList').innerHTML=collections.subscriptions.length?collections.subscriptions.map(s=>`<div class="list-item"><div class="row between"><div><strong>${esc(s.name)}</strong><br><small>${esc(s.provider||'')} · ${esc(s.frequency)} · ${esc(s.status||'active')}</small></div><strong>${money(s.amount)}</strong></div><small>Next: ${formatDate(s.nextPayment)}</small><div class="actions"><button class="btn-light btn-small" data-sub-confirm="${esc(s.id)}">Mark paid</button><button class="btn-red btn-small" data-sub-toggle="${esc(s.id)}">${s.status==='cancelled'?'Reactivate':'Cancel'}</button></div></div>`).join(''):emptyState({title:'No subscriptions',description:'Track renewal dates and confirmed subscription payments here.',actionLabel:'Add subscription',actionTab:'subscriptions',icon:'chart'});
     document.querySelectorAll('[data-sub-confirm]').forEach(b=>b.onclick=()=>confirmSubscription(b.dataset.subConfirm));
     document.querySelectorAll('[data-sub-toggle]').forEach(b=>b.onclick=async()=>{const s=collections.subscriptions.find(x=>x.id===b.dataset.subToggle);s.status=s.status==='cancelled'?'active':'cancelled';await saveCollection('subscriptions');draw();await render();toast(s.status==='cancelled'?'Subscription cancelled':'Subscription reactivated')})};draw();
   $('addSubscription').onclick=()=>{openModal('New Subscription',`<label>Name</label><input id="msubName"><label>Provider</label><input id="msubProvider"><label>Amount</label><input id="msubAmount" type="number" step="0.01"><label>Frequency</label><select id="msubFrequency"><option value="monthly">Monthly</option><option value="weekly">Weekly</option><option value="quarterly">Quarterly</option><option value="yearly">Yearly</option><option value="custom">Custom</option></select><label>Next payment</label><input id="msubNext" type="date" value="${today()}">`);
@@ -504,7 +662,7 @@ function renderBNPL(){
   $('addBNPL').onclick=()=>{openModal('New BNPL Purchase',`<label>Provider</label><select id="mbProvider"><option>Atome</option><option>SPayLater</option><option>Grab PayLater</option><option>Custom</option></select><label>Purchase name</label><input id="mbName"><label>Purchase amount</label><input id="mbAmount" type="number" step="0.01"><label>Number of instalments</label><input id="mbCount" type="number" min="1" step="1" value="3"><label>First payment date</label><input id="mbFirst" type="date" value="${today()}"><label>Payment frequency</label><select id="mbFrequency"><option value="monthly">Monthly</option><option value="biweekly">Fortnightly</option><option value="weekly">Weekly</option></select>`);
     $('modalBody').insertAdjacentHTML('beforeend','<div class="actions"><button id="mbSave">Save purchase</button></div>');
     $('mbSave').onclick=async()=>{const name=$('mbName').value.trim(),amount=Number($('mbAmount').value||0),count=Math.max(1,parseInt($('mbCount').value||'1')),first=$('mbFirst').value;if(!name||amount<=0||!first)return toast('Enter valid BNPL details.');
-      const instalments=[];const start=new Date(first+'T00:00:00');for(let i=0;i<count;i++){const d=new Date(start);if($('mbFrequency').value==='monthly')d.setMonth(d.getMonth()+i);else d.setDate(d.getDate()+($('mbFrequency').value==='weekly'?7:14)*i);instalments.push({id:uid(),date:d.toISOString().slice(0,10),amount:Number((amount/count).toFixed(2)),status:'Upcoming'})}
+      const instalments=[];const start=new Date(first+'T12:00:00');for(let i=0;i<count;i++){const d=new Date(start);if($('mbFrequency').value==='monthly')d.setMonth(d.getMonth()+i);else d.setDate(d.getDate()+($('mbFrequency').value==='weekly'?7:14)*i);instalments.push({id:uid(),date:dateValue(d),amount:Number((amount/count).toFixed(2)),status:'Upcoming'})}
       collections.bnpl.push({id:uid(),provider:$('mbProvider').value,purchaseName:name,purchaseAmount:amount,outstanding:amount,instalmentAmount:Number((amount/count).toFixed(2)),count,frequency:$('mbFrequency').value,firstPayment:first,status:'active',instalments,history:[]});await saveCollection('bnpl');$('modal').classList.add('hidden');draw();await render();toast('BNPL purchase saved')};
   };
 }
@@ -519,7 +677,7 @@ async function bnplPayment(id){
 }
 
 async function renderSafeSpend(full=false,rows=null){
-  rows=rows||await allTransactions();
+  rows=activeTransactions(rows||await allTransactions());
   const actual=collections.accounts.reduce((sum,a)=>{
     if(a.archived)return sum;let balance=Number(a.opening||0);
     rows.filter(r=>transactionAffectsAccount(r,a.id)).forEach(r=>{balance=applyAccountDelta(balance,r,a.id)});
@@ -536,11 +694,11 @@ async function renderSafeSpend(full=false,rows=null){
   const savings=collections.savings.reduce((n,g)=>n+Math.max(0,(g.target||0)-(g.saved||0))*0.1,0);
   const safe=Math.max(0,actual-commitments-savings);
   $('safeSpend').textContent=money(safe);
-  if(full)$('safeModule').innerHTML=`<div class="cardhead"><h2>Safe-to-Spend</h2></div><div class="balance" style="color:var(--navy)">${money(safe)}</div><div class="stat-row"><span>Actual available balance</span><strong>${money(actual)}</strong></div><div class="stat-row"><span>Upcoming commitments</span><strong>${money(commitments)}</strong></div><div class="stat-row"><span>Suggested savings reserve</span><strong>${money(savings)}</strong></div><div class="stat-row"><span>Next payday</span><strong>${nextIncome?esc(nextIncome.date):'Not scheduled'} · ${Math.round(days)} days</strong></div><div class="stat-row"><span>Daily spending limit</span><strong>${money(days?safe/days:0)}</strong></div><div class="progress"><div class="bar" style="width:${actual?Math.min(100,commitments/actual*100):0}%"></div></div><p class="notice">${commitments>actual?'Projected balance may become negative. Review upcoming commitments.':'Future obligations are separate from actual scheduled income.'}</p>`;
+  if(full)$('safeModule').innerHTML=`<div class="cardhead"><h2>Safe-to-Spend</h2></div><div class="balance" style="color:var(--navy)">${money(safe)}</div><div class="stat-row"><span>Actual available balance</span><strong>${money(actual)}</strong></div><div class="stat-row"><span>Upcoming commitments</span><strong>${money(commitments)}</strong></div><div class="stat-row"><span>Suggested savings reserve</span><strong>${money(savings)}</strong></div><div class="stat-row"><span>Next payday</span><strong>${nextIncome?formatDate(nextIncome.date):'Not scheduled'} · ${Math.round(days)} days</strong></div><div class="stat-row"><span>Daily spending limit</span><strong>${money(days?safe/days:0)}</strong></div><div class="progress"><div class="bar" style="width:${actual?Math.min(100,commitments/actual*100):0}%"></div></div><p class="notice">${commitments>actual?'Projected balance may become negative. Review upcoming commitments.':'Future obligations are separate from actual scheduled income.'}</p>`;
 }
 
 async function renderNetWorth(full=false,rows=null){
-  rows=rows||await allTransactions();
+  rows=activeTransactions(rows||await allTransactions());
   const accountAssets=collections.accounts.filter(a=>!a.archived).reduce((n,a)=>{
     let b=Number(a.opening||0);rows.filter(r=>transactionAffectsAccount(r,a.id)).forEach(r=>{b=applyAccountDelta(b,r,a.id)});return n+b;
   },0);
@@ -557,13 +715,13 @@ async function renderNetWorth(full=false,rows=null){
 }
 
 async function renderReports(){
-  const rows=await allTransactions(),month=$('reportMonth')?.value||monthNow();
+  const rows=activeTransactions(await allTransactions()),month=$('reportMonth')?.value||monthNow();
   const cur=monthRows(rows,month),t=totals(cur);
   const categoriesOut={};cur.filter(r=>r.type==='out').forEach(r=>categoriesOut[r.category||'Other']=(categoriesOut[r.category||'Other']||0)+Number(r.amount||0));
   const colors=['#c5a356','#243650','#4d806a','#c4715e','#7c78a8','#6b94a5','#bc925a','#79828e'];
   const entries=Object.entries(categoriesOut).sort((a,b)=>b[1]-a[1]);
   let running=0;const stops=entries.map(([,value],i)=>{const start=running/Math.max(1,t.out)*100;running+=value;const end=running/Math.max(1,t.out)*100;return `${colors[i%colors.length]} ${start}% ${end}%`}).join(',');
-  const breakdown=entries.length?`<div class="category-breakdown"><div class="donut-chart" role="img" aria-label="Expense categories breakdown" style="--donut:${stops}"><div><strong>${money(t.out)}</strong><small>Expenses</small></div></div><div class="category-legend">${entries.map(([category,value],i)=>`<div class="legend-row"><span><i style="--legend-color:${colors[i%colors.length]}"></i>${esc(category)}</span><strong>${money(value)} <small>${t.out?Math.round(value/t.out*100):0}%</small></strong></div>`).join('')}</div></div>`:'<div class="empty">No expense data.</div>';
+  const breakdown=entries.length?`<div class="category-breakdown"><div class="donut-chart" role="img" aria-label="Expense categories breakdown" style="--donut:${stops}"><div><strong>${money(t.out)}</strong><small>Expenses</small></div></div><div class="category-legend">${entries.map(([category,value],i)=>`<div class="legend-row"><span><i style="--legend-color:${colors[i%colors.length]}"></i>${esc(category)}</span><strong>${money(value)} <small>${t.out?Math.round(value/t.out*100):0}%</small></strong></div>`).join('')}</div></div>`:emptyState({title:'No report data yet',description:'Add transactions to see your monthly category and cashflow breakdown.',actionLabel:'Add transaction',actionTab:'add',icon:'chart'});
   $('reportsModule').innerHTML=`<div class="card"><div class="cardhead"><div><h2>Financial Reports</h2><small class="muted">Built from your confirmed transactions</small></div><button id="printReport" class="btn-small">Export PDF</button></div><label>Month</label><input id="reportMonth" type="month" value="${esc(month)}"><div class="grid two report-metrics"><div class="metric"><small>Income</small><strong class="income">${money(t.inc)}</strong></div><div class="metric"><small>Expenses</small><strong class="expense">${money(t.out)}</strong></div></div><div class="stat-row"><span>Net cashflow</span><strong>${money(t.inc-t.out)}</strong></div></div><div class="card"><div class="cardhead"><div><h2>Cashflow trend</h2><small class="muted">Six-month income and expenses</small></div></div><div id="reportCashflowChart" class="chart-frame" role="img" aria-label="Six-month cashflow trend"></div></div><div class="card"><div class="cardhead"><div><h2>Spending by category</h2><small class="muted">${entries.length} active categories · ${money(t.out)} total</small></div></div>${breakdown}</div>`;
   renderCashflowChart(rows,'reportCashflowChart');
   $('reportMonth').onchange=renderReports;$('printReport').onclick=()=>window.print();
@@ -629,6 +787,7 @@ async function restoreBackup(event){
     if(!['MyBelanja','MyExpenses'].includes(data.app)||!Array.isArray(data.transactions))throw new Error('Invalid MyBelanja backup file');
     if(!confirm('Restore this backup and replace current records? A safety backup will be downloaded first.'))return;
     await exportBackup();
+    clearPendingDeleteQueue();
     const txStore=db.transaction(TX_STORE,'readwrite').objectStore(TX_STORE);await new Promise((res,rej)=>{const r=txStore.clear();r.onsuccess=res;r.onerror=()=>rej(r.error)});
     for(const x of data.transactions){const copy={...x};delete copy.receiptData;if(x.receiptData)copy.receipt=dataToBlob(x.receiptData);await putTransaction(copy)}
     if(data.collections){
@@ -658,13 +817,14 @@ function applyLanguage(){
 }
 
 async function start(){
-  await openDB();await loadCollections();
+  setSkeleton('recent',2);setSkeleton('cashflowChart',2);setSkeleton('list',3);
+  await openDB();await loadCollections();await recoverPendingDeletes();
   applyTheme();
   $('date').value=today();$('monthFilter').value=monthNow();
   fillCategories();applyProfile();applyLanguage();
   await render();
   $('splash').classList.add('done');$('app').setAttribute('aria-hidden','false');
-  setTimeout(()=>{$('splash').remove()},600);
+  setTimeout(()=>{$('splash').remove();showPendingDeleteUndo()},600);
   if('serviceWorker'in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('./sw.js').catch(()=>{});
 }
 start().catch(error=>alert('Unable to open local storage: '+error.message));
