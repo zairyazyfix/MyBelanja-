@@ -330,6 +330,24 @@ button:not(.text-btn):not(.profile-chip):not(.bottom-nav button):not(.quick-card
 .module-link small { margin-top: 4px; color: var(--muted); font-size: 11px; }
 .list-item { padding: 13px 0; border-bottom: 1px solid #efede7; }
 .list-item:last-child { border-bottom: 0; }
+.list-item-main { display: flex; align-items: flex-start; gap: 11px; }
+.list-item-main > .row { min-width: 0; flex: 1; }
+.logo-icon {
+  width: 44px;
+  height: 44px;
+  flex: 0 0 44px;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border: 1px solid #e8e1d2;
+  border-radius: 14px;
+  background: linear-gradient(145deg, #fffefa, #f3efe4);
+  color: #947839;
+  font-size: 13px;
+  font-weight: 850;
+}
+.logo-icon img { width: 100%; height: 100%; object-fit: cover; }
+.photo-preview { width: 82px; height: 82px; display: block; margin-top: 8px; border: 1px solid var(--line); border-radius: 16px; object-fit: cover; }
 .badge { padding: 4px 8px; border-radius: 20px; background: #f4f0e5; color: #78663b; font-size: 11px; }
 .event-dot { display: inline-block; width: 9px; height: 9px; margin-right: 7px; border-radius: 50%; }
 

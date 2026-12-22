@@ -480,12 +480,13 @@ function savingsContribution(id){
 
 function renderSubscriptions(){
   $('subscriptionModule').innerHTML=`<div class="card"><div class="cardhead"><h2>Subscriptions</h2><button id="addSubscription" class="btn-small">Add subscription</button></div><div id="subscriptionList"></div></div>`;
-  const draw=()=>{$('subscriptionList').innerHTML=collections.subscriptions.length?collections.subscriptions.map(s=>`<div class="list-item"><div class="row between"><div><strong>${esc(s.name)}</strong><br><small>${esc(s.provider||'')} · ${esc(s.frequency)} · ${esc(s.status||'active')}</small></div><strong>${money(s.amount)}</strong></div><small>Next: ${esc(s.nextPayment||'—')}</small><div class="actions"><button class="btn-light btn-small" data-sub-confirm="${esc(s.id)}">Mark paid</button><button class="btn-red btn-small" data-sub-toggle="${esc(s.id)}">${s.status==='cancelled'?'Reactivate':'Cancel'}</button></div></div>`).join(''):'<div class="empty">No subscriptions.</div>';
+  const draw=()=>{$('subscriptionList').innerHTML=collections.subscriptions.length?collections.subscriptions.map(s=>`<div class="list-item"><div class="list-item-main">${logoHtml(s.photo,s.name)}<div class="row between"><div><strong>${esc(s.name)}</strong><br><small>${esc(s.provider||'')} · ${esc(s.frequency)} · ${esc(s.status||'active')}</small></div><strong>${money(s.amount)}</strong></div></div><small>Next: ${esc(s.nextPayment||'—')}</small><div class="actions"><button class="btn-light btn-small" data-sub-confirm="${esc(s.id)}">Mark paid</button><button class="btn-red btn-small" data-sub-toggle="${esc(s.id)}">${s.status==='cancelled'?'Reactivate':'Cancel'}</button></div></div>`).join(''):'<div class="empty">No subscriptions.</div>';
     document.querySelectorAll('[data-sub-confirm]').forEach(b=>b.onclick=()=>confirmSubscription(b.dataset.subConfirm));
     document.querySelectorAll('[data-sub-toggle]').forEach(b=>b.onclick=async()=>{const s=collections.subscriptions.find(x=>x.id===b.dataset.subToggle);s.status=s.status==='cancelled'?'active':'cancelled';await saveCollection('subscriptions');draw();await render();toast(s.status==='cancelled'?'Subscription cancelled':'Subscription reactivated')})};draw();
-  $('addSubscription').onclick=()=>{openModal('New Subscription',`<label>Name</label><input id="msubName"><label>Provider</label><input id="msubProvider"><label>Amount</label><input id="msubAmount" type="number" step="0.01"><label>Frequency</label><select id="msubFrequency"><option value="monthly">Monthly</option><option value="weekly">Weekly</option><option value="quarterly">Quarterly</option><option value="yearly">Yearly</option><option value="custom">Custom</option></select><label>Next payment</label><input id="msubNext" type="date" value="${today()}">`);
+  $('addSubscription').onclick=()=>{openModal('New Subscription',`<label>Name</label><input id="msubName"><label>Provider</label><input id="msubProvider"><label>Logo / icon photo</label><input id="msubPhoto" type="file" accept="image/*"><img id="msubPhotoPreview" class="photo-preview hidden" alt="Subscription logo preview"><label>Amount</label><input id="msubAmount" type="number" step="0.01"><label>Frequency</label><select id="msubFrequency"><option value="monthly">Monthly</option><option value="weekly">Weekly</option><option value="quarterly">Quarterly</option><option value="yearly">Yearly</option><option value="custom">Custom</option></select><label>Next payment</label><input id="msubNext" type="date" value="${today()}">`);
+    let photo=null;$('msubPhoto').onchange=e=>{photo=e.target.files[0]||null;if(photo){$('msubPhotoPreview').src=URL.createObjectURL(photo);$('msubPhotoPreview').classList.remove('hidden')}else $('msubPhotoPreview').classList.add('hidden')};
     $('modalBody').insertAdjacentHTML('beforeend','<div class="actions"><button id="msubSave">Save subscription</button></div>');
-    $('msubSave').onclick=async()=>{const name=$('msubName').value.trim();if(!name)return toast('Name required.');collections.subscriptions.push({id:uid(),name,provider:$('msubProvider').value.trim(),amount:Number($('msubAmount').value||0),frequency:$('msubFrequency').value,nextPayment:$('msubNext').value,status:'active',history:[]});await saveCollection('subscriptions');$('modal').classList.add('hidden');draw();await render();toast('Subscription saved')}
+    $('msubSave').onclick=async()=>{const name=$('msubName').value.trim();if(!name)return toast('Name required.');collections.subscriptions.push({id:uid(),name,provider:$('msubProvider').value.trim(),photo,amount:Number($('msubAmount').value||0),frequency:$('msubFrequency').value,nextPayment:$('msubNext').value,status:'active',history:[]});await saveCollection('subscriptions');$('modal').classList.add('hidden');draw();await render();toast('Subscription saved')}
   };
 }
 async function confirmSubscription(id){
@@ -498,14 +499,15 @@ async function confirmSubscription(id){
 
 function renderBNPL(){
   $('bnplModule').innerHTML=`<div class="card"><div class="cardhead"><h2>BNPL Purchases</h2><button id="addBNPL" class="btn-small">Add purchase</button></div><div id="bnplList"></div></div>`;
-  const draw=()=>{$('bnplList').innerHTML=collections.bnpl.length?collections.bnpl.map(p=>{const remaining=p.instalments?.filter(i=>i.status!=='paid').length||0;return `<div class="list-item"><div class="row between"><div><strong>${esc(p.provider)} · ${esc(p.purchaseName)}</strong><br><small>${remaining} instalments remaining · ${esc(p.status||'active')}</small></div><strong>${money(p.outstanding)}</strong></div><div class="actions"><button class="btn-light btn-small" data-bnpl-pay="${esc(p.id)}">Record payment</button><button class="btn-red btn-small" data-bnpl-delete="${esc(p.id)}">Delete</button></div></div>`}).join(''):'<div class="empty">No BNPL purchases.</div>';
+  const draw=()=>{$('bnplList').innerHTML=collections.bnpl.length?collections.bnpl.map(p=>{const remaining=p.instalments?.filter(i=>i.status!=='paid').length||0;return `<div class="list-item"><div class="list-item-main">${logoHtml(p.photo,p.provider||p.purchaseName)}<div class="row between"><div><strong>${esc(p.provider)} · ${esc(p.purchaseName)}</strong><br><small>${remaining} instalments remaining · ${esc(p.status||'active')}</small></div><strong>${money(p.outstanding)}</strong></div></div><div class="actions"><button class="btn-light btn-small" data-bnpl-pay="${esc(p.id)}">Record payment</button><button class="btn-red btn-small" data-bnpl-delete="${esc(p.id)}">Delete</button></div></div>`}).join(''):'<div class="empty">No BNPL purchases.</div>';
     document.querySelectorAll('[data-bnpl-pay]').forEach(b=>b.onclick=()=>bnplPayment(b.dataset.bnplPay));
     document.querySelectorAll('[data-bnpl-delete]').forEach(b=>b.onclick=async()=>{if(confirm('Delete this BNPL record?')){collections.bnpl=collections.bnpl.filter(p=>p.id!==b.dataset.bnplDelete);await saveCollection('bnpl');draw();await render();toast('BNPL record deleted')}})};draw();
-  $('addBNPL').onclick=()=>{openModal('New BNPL Purchase',`<label>Provider</label><select id="mbProvider"><option>Atome</option><option>SPayLater</option><option>Grab PayLater</option><option>Custom</option></select><label>Purchase name</label><input id="mbName"><label>Purchase amount</label><input id="mbAmount" type="number" step="0.01"><label>Number of instalments</label><input id="mbCount" type="number" min="1" step="1" value="3"><label>First payment date</label><input id="mbFirst" type="date" value="${today()}"><label>Payment frequency</label><select id="mbFrequency"><option value="monthly">Monthly</option><option value="biweekly">Fortnightly</option><option value="weekly">Weekly</option></select>`);
+  $('addBNPL').onclick=()=>{openModal('New BNPL Purchase',`<label>Provider</label><select id="mbProvider"><option>Atome</option><option>SPayLater</option><option>Grab PayLater</option><option>Custom</option></select><label>Purchase name</label><input id="mbName"><label>Logo / icon photo</label><input id="mbPhoto" type="file" accept="image/*"><img id="mbPhotoPreview" class="photo-preview hidden" alt="BNPL logo preview"><label>Purchase amount</label><input id="mbAmount" type="number" step="0.01"><label>Number of instalments</label><input id="mbCount" type="number" min="1" step="1" value="3"><label>First payment date</label><input id="mbFirst" type="date" value="${today()}"><label>Payment frequency</label><select id="mbFrequency"><option value="monthly">Monthly</option><option value="biweekly">Fortnightly</option><option value="weekly">Weekly</option></select>`);
+    let photo=null;$('mbPhoto').onchange=e=>{photo=e.target.files[0]||null;if(photo){$('mbPhotoPreview').src=URL.createObjectURL(photo);$('mbPhotoPreview').classList.remove('hidden')}else $('mbPhotoPreview').classList.add('hidden')};
     $('modalBody').insertAdjacentHTML('beforeend','<div class="actions"><button id="mbSave">Save purchase</button></div>');
     $('mbSave').onclick=async()=>{const name=$('mbName').value.trim(),amount=Number($('mbAmount').value||0),count=Math.max(1,parseInt($('mbCount').value||'1')),first=$('mbFirst').value;if(!name||amount<=0||!first)return toast('Enter valid BNPL details.');
       const instalments=[];const start=new Date(first+'T00:00:00');for(let i=0;i<count;i++){const d=new Date(start);if($('mbFrequency').value==='monthly')d.setMonth(d.getMonth()+i);else d.setDate(d.getDate()+($('mbFrequency').value==='weekly'?7:14)*i);instalments.push({id:uid(),date:d.toISOString().slice(0,10),amount:Number((amount/count).toFixed(2)),status:'Upcoming'})}
-      collections.bnpl.push({id:uid(),provider:$('mbProvider').value,purchaseName:name,purchaseAmount:amount,outstanding:amount,instalmentAmount:Number((amount/count).toFixed(2)),count,frequency:$('mbFrequency').value,firstPayment:first,status:'active',instalments,history:[]});await saveCollection('bnpl');$('modal').classList.add('hidden');draw();await render();toast('BNPL purchase saved')};
+      collections.bnpl.push({id:uid(),provider:$('mbProvider').value,purchaseName:name,photo,purchaseAmount:amount,outstanding:amount,instalmentAmount:Number((amount/count).toFixed(2)),count,frequency:$('mbFrequency').value,firstPayment:first,status:'active',instalments,history:[]});await saveCollection('bnpl');$('modal').classList.add('hidden');draw();await render();toast('BNPL purchase saved')};
   };
 }
 async function bnplPayment(id){
@@ -586,6 +588,10 @@ function renderSettings(){
   $('exportBackup').onclick=exportBackup;$('importBackup').onclick=()=>$('backupFile').click();$('backupFile').onchange=restoreBackup;
 }
 function initials(name){return String(name||'MB').split(/\s+/).slice(0,2).map(x=>x[0]||'').join('').toUpperCase()}
+function logoHtml(photo,name){
+  if(photo instanceof Blob)return `<span class="logo-icon"><img src="${URL.createObjectURL(photo)}" alt="${esc(name||'Logo')}"></span>`;
+  return `<span class="logo-icon" aria-label="${esc(name||'Logo')}">${esc(initials(name||''))}</span>`;
+}
 function applyProfile(){
   const name=collections.profile?.name||'MyBelanja';$('profileName').textContent=name;const av=$('avatar');
   av.innerHTML='';
@@ -614,7 +620,15 @@ async function exportBackup(){
   const transactions=await allTransactions();const encoded=[];
   for(const tx of transactions){const copy={...tx};if(tx.receipt)copy.receiptData=await blobToData(tx.receipt);delete copy.receipt;encoded.push(copy)}
   const collectionSnapshot={};
-  for(const key of Object.keys(defaults))collectionSnapshot[key]=collections[key];
+  for(const key of Object.keys(defaults)){
+    if(key==='subscriptions'||key==='bnpl'){
+      collectionSnapshot[key]=await Promise.all((collections[key]||[]).map(async item=>{
+        const copy={...item};
+        if(item.photo instanceof Blob){copy.photoData=await blobToData(item.photo);delete copy.photo}else delete copy.photo;
+        return copy;
+      }));
+    }else collectionSnapshot[key]=collections[key];
+  }
   for(const [key,value] of Object.entries(collectionSnapshot)){if(value instanceof Blob)collectionSnapshot[key]=await blobToData(value)}
   const profileCopy={...collections.profile};if(collections.profile.picture instanceof Blob)profileCopy.pictureData=await blobToData(collections.profile.picture);delete profileCopy.picture;
   collectionSnapshot.profile=profileCopy;
@@ -632,7 +646,19 @@ async function restoreBackup(event){
     const txStore=db.transaction(TX_STORE,'readwrite').objectStore(TX_STORE);await new Promise((res,rej)=>{const r=txStore.clear();r.onsuccess=res;r.onerror=()=>rej(r.error)});
     for(const x of data.transactions){const copy={...x};delete copy.receiptData;if(x.receiptData)copy.receipt=dataToBlob(x.receiptData);await putTransaction(copy)}
     if(data.collections){
-      for(const [key,value] of Object.entries(data.collections)){let restored=value;if(key==='profile'&&value.pictureData){restored={...value,picture:dataToBlob(value.pictureData)};delete restored.pictureData}collections[key]=restored;await saveCollection(key)}
+      for(const [key,value] of Object.entries(data.collections)){
+        let restored=value;
+        if(key==='profile'&&value.pictureData){restored={...value,picture:dataToBlob(value.pictureData)};delete restored.pictureData}
+        if((key==='subscriptions'||key==='bnpl')&&Array.isArray(value)){
+          restored=value.map(item=>{
+            const copy={...item};
+            if(item.photoData)copy.photo=dataToBlob(item.photoData);
+            delete copy.photoData;
+            return copy;
+          });
+        }
+        collections[key]=restored;await saveCollection(key)
+      }
     }
     budget=Number(data.budget||data.settings?.budget||collections.budgets?.[0]?.amount||2000);localStorage.setItem('myexpenses-budget',budget);
     lang=data.language||data.settings?.language||'ms';localStorage.setItem('myexpenses-language',lang);
