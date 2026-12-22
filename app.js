@@ -2,6 +2,7 @@ const DB='myexpenses-local-v1';
 const TX_STORE='transactions';
 const DATA_STORE='collections';
 let db, editingId=null, receiptBlob=null, budget=0, lang='ms';
+let appearance=localStorage.getItem('myexpenses-theme')||'system';
 let collections={};
 const defaults={
   profile:{name:'MyBelanja',picture:null},
@@ -126,6 +127,9 @@ async function render(){
   $('monthIncome').textContent=(t.inc?'+':'')+money(t.inc);
   $('monthExpense').textContent=(t.out?'-':'')+money(t.out);
   $('income').textContent=money(t.inc); $('spent').textContent=money(t.out);
+  $('monthNet').textContent=money(t.inc-t.out);
+  $('monthNet').classList.toggle('negative',t.inc<t.out);
+  renderCashflowChart(rows);
   const pct=budget?Math.min(100,t.out/budget*100):0;
   $('spentBudget').textContent=money(t.out); $('budgetTotal').textContent='of '+money(budget);
   $('budgetBar').style.width=pct+'%'; $('budgetBar').style.background=pct>=100?'#b64a4a':pct>=90?'#c49a4c':'#d6b56d';
@@ -147,7 +151,51 @@ async function render(){
 function transactionHtml(x){
   const sign=x.type==='in'?'+':(x.type==='out'?'-':'');
   const cls=x.type==='in'?'in':x.type==='out'?'out':'';
-  return `<div class="tx"><div class="row between"><div class="grow"><div class="txname">${esc(x.title)}</div><small>${esc(x.category||x.type)} · ${esc(x.date)}</small></div><div class="amount ${cls}">${sign}${money(x.amount)}</div></div>${x.receipt?`<details><summary class="muted">View receipt</summary><img class="receipt" src="${URL.createObjectURL(x.receipt)}" alt="Receipt"></details>`:''}<div class="actions"><button class="btn-light btn-small" onclick="editTransaction(${x.id})">Edit</button><button class="btn-red btn-small" onclick="deleteTransactionConfirm(${x.id})">Delete</button></div></div>`;
+  const category=x.category||x.type;
+  return `<div class="tx"><button type="button" class="tx-main" onclick="showTransactionDetails(${Number(x.id)})"><span class="category-icon">${categorySvg(category,x.type)}</span><span class="grow"><span class="txname">${esc(x.title)}</span><small>${esc(category)} · ${esc(x.date)}${x.receipt?' · Receipt':''}</small></span><span class="amount ${cls}">${sign}${money(x.amount)}</span></button><div class="actions"><button class="btn-light btn-small" onclick="editTransaction(${Number(x.id)})">Edit</button><button class="btn-red btn-small" onclick="deleteTransactionConfirm(${Number(x.id)})">Delete</button></div></div>`;
+}
+
+function categorySvg(category,type='out'){
+  const key=String(category||'').toLowerCase();
+  const shapes={
+    food:'<path d="M4 10h16l-1.5 9h-13zM7 10l2-5m6 5-1-5M4 14h16"/>',
+    transport:'<path d="M5 16V9l2-4h10l2 4v7M5 11h14M7 16v2m10-2v2M8 13h.01M16 13h.01"/>',
+    petrol:'<path d="M5 21V4h10v17M5 8h10M15 8h3l2 3v6a2 2 0 0 1-4 0v-4h-1"/>',
+    bills:'<path d="M7 3h10v18l-2-1.5L12 21l-3-1.5L7 21zM10 8h4m-4 4h4"/>',
+    shopping:'<path d="M4 8h16l-1 13H5L4 8ZM9 8a3 3 0 0 1 6 0"/>',
+    health:'<path d="M12 21s-8-4.5-8-11a4.5 4.5 0 0 1 8-2.8A4.5 4.5 0 0 1 20 10c0 6.5-8 11-8 11ZM12 9v6m-3-3h6"/>',
+    salary:'<path d="M3 7h18v12H3zM3 10h18m-9 3h.01"/>',
+    savings:'<path d="M4 12a8 8 0 1 0 2.3-5.7L4 8.5M4 4v4.5h4.5M12 8v4l3 2"/>',
+    entertainment:'<path d="m8 5 11 7-11 7z"/>',
+    other:'<circle cx="12" cy="12" r="8"/><path d="M12 8v8m-4-4h8"/>'
+  };
+  const found=Object.keys(shapes).find(k=>key.includes(k)||key.includes(({food:'makan',transport:'pengangkutan',petrol:'petrol',bills:'bil',shopping:'beli',health:'kesihatan',salary:'gaji',savings:'simpan',entertainment:'hiburan'}[k]||'__')));
+  const icon=type==='in'&&!found?'salary':(found||'other');
+  return `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${shapes[icon]}</svg>`;
+}
+
+window.showTransactionDetails=async id=>{
+  const x=await getTransaction(id);if(!x)return;
+  const receipt=x.receipt instanceof Blob?`<img class="receipt detail-receipt" src="${URL.createObjectURL(x.receipt)}" alt="Receipt for ${esc(x.title)}">`:'';
+  openModal('Transaction details',`<div class="detail-amount ${x.type==='in'?'in':x.type==='out'?'out':''}">${x.type==='in'?'+':x.type==='out'?'-':''}${money(x.amount)}</div><div class="detail-row"><span>Title</span><strong>${esc(x.title)}</strong></div><div class="detail-row"><span>Category</span><strong>${esc(x.category||x.type)}</strong></div><div class="detail-row"><span>Date</span><strong>${esc(x.date)}</strong></div><div class="detail-row"><span>Type</span><strong>${esc(x.type)}</strong></div>${x.description?`<div class="detail-row"><span>Notes</span><strong>${esc(x.description)}</strong></div>`:''}${receipt}`);
+};
+
+function renderCashflowChart(rows,target='cashflowChart'){
+  const series=[];
+  for(let offset=5;offset>=0;offset--){
+    const date=new Date();date.setDate(1);date.setMonth(date.getMonth()-offset);
+    const key=`${date.getFullYear()}-${String(date.getMonth()+1).padStart(2,'0')}`;
+    const values=totals(monthRows(rows,key));
+    series.push({key,label:date.toLocaleDateString(lang==='en'?'en-MY':'ms-MY',{month:'short'}),...values});
+  }
+  const max=Math.max(1,...series.flatMap(x=>[x.inc,x.out]));
+  const base=101, chartHeight=74, groupWidth=54, startX=22, barWidth=12;
+  const grid=[0,0.5,1].map(p=>`<line x1="13" y1="${base-chartHeight*p}" x2="347" y2="${base-chartHeight*p}" class="chart-gridline"/>`).join('');
+  const bars=series.map((x,i)=>{
+    const gx=startX+i*groupWidth, incomeHeight=Math.max(x.inc?2:0,x.inc/max*chartHeight), expenseHeight=Math.max(x.out?2:0,x.out/max*chartHeight);
+    return `<g class="chart-month" tabindex="0" role="group" aria-label="${esc(x.label)}: income ${money(x.inc)}, expenses ${money(x.out)}"><title>${esc(x.label)} · Income ${money(x.inc)} · Expenses ${money(x.out)}</title><rect class="chart-income" x="${gx}" y="${base-incomeHeight}" width="${barWidth}" height="${incomeHeight}" rx="4"/><rect class="chart-expense" x="${gx+16}" y="${base-expenseHeight}" width="${barWidth}" height="${expenseHeight}" rx="4"/><text x="${gx+13}" y="119" text-anchor="middle" class="chart-label">${esc(x.label)}</text></g>`;
+  }).join('');
+  $(target).innerHTML=`<svg viewBox="0 0 360 128" preserveAspectRatio="none" aria-hidden="true">${grid}${bars}</svg>`;
 }
 
 async function renderHistory(rows){
@@ -155,7 +203,19 @@ async function renderHistory(rows){
   const m=$('monthFilter')?.value||monthNow(), filter=$('filter')?.value||'all', q=($('search')?.value||'').toLowerCase();
   const list=rows.filter(x=>String(x.date||'').startsWith(m)&&(filter==='all'||x.type===filter)&&(x.title+' '+(x.category||'')).toLowerCase().includes(q)).sort((a,b)=>String(b.date).localeCompare(String(a.date))||Number(b.id)-Number(a.id));
   $('count').textContent=list.length+' records';
-  $('list').innerHTML=list.length?list.map(transactionHtml).join(''):'<div class="empty">No transactions found.</div>';
+  if(!list.length){$('list').innerHTML='<div class="empty">No transactions found.</div>';return}
+  const grouped=list.reduce((groups,tx)=>{(groups[tx.date] ||= []).push(tx);return groups},{});
+  $('list').innerHTML=Object.entries(grouped).map(([date,items])=>`<section class="tx-date-group"><h3>${esc(formatDateHeading(date))}<span>${items.length}</span></h3>${items.map(transactionHtml).join('')}</section>`).join('');
+}
+
+function formatDateHeading(date){
+  if(!date)return 'Undated';
+  const d=new Date(`${date}T00:00:00`);
+  if(Number.isNaN(d.getTime()))return date;
+  const todayDate=new Date(`${today()}T00:00:00`),yesterday=new Date(todayDate);yesterday.setDate(yesterday.getDate()-1);
+  if(d.getTime()===todayDate.getTime())return lang==='en'?'Today':'Hari ini';
+  if(d.getTime()===yesterday.getTime())return lang==='en'?'Yesterday':'Semalam';
+  return d.toLocaleDateString(lang==='en'?'en-MY':'ms-MY',{weekday:'long',day:'numeric',month:'long',year:'numeric'});
 }
 
 function renderQuick(){
@@ -500,12 +560,18 @@ async function renderReports(){
   const rows=await allTransactions(),month=$('reportMonth')?.value||monthNow();
   const cur=monthRows(rows,month),t=totals(cur);
   const categoriesOut={};cur.filter(r=>r.type==='out').forEach(r=>categoriesOut[r.category||'Other']=(categoriesOut[r.category||'Other']||0)+Number(r.amount||0));
-  $('reportsModule').innerHTML=`<div class="card"><div class="cardhead"><h2>Financial Reports</h2><button id="printReport" class="btn-small">Export PDF</button></div><label>Month</label><input id="reportMonth" type="month" value="${esc(month)}"><div class="stat-row"><span>Income</span><strong>${money(t.inc)}</strong></div><div class="stat-row"><span>Expenses</span><strong>${money(t.out)}</strong></div><div class="stat-row"><span>Net cashflow</span><strong>${money(t.inc-t.out)}</strong></div><h3 style="margin-top:18px;font-size:14px">Expense breakdown</h3>${Object.entries(categoriesOut).sort((a,b)=>b[1]-a[1]).map(([c,v])=>`<div class="stat-row"><span>${esc(c)}</span><strong>${money(v)}</strong></div>`).join('')||'<div class="empty">No expense data.</div>'}</div>`;
+  const colors=['#c5a356','#243650','#4d806a','#c4715e','#7c78a8','#6b94a5','#bc925a','#79828e'];
+  const entries=Object.entries(categoriesOut).sort((a,b)=>b[1]-a[1]);
+  let running=0;const stops=entries.map(([,value],i)=>{const start=running/Math.max(1,t.out)*100;running+=value;const end=running/Math.max(1,t.out)*100;return `${colors[i%colors.length]} ${start}% ${end}%`}).join(',');
+  const breakdown=entries.length?`<div class="category-breakdown"><div class="donut-chart" role="img" aria-label="Expense categories breakdown" style="--donut:${stops}"><div><strong>${money(t.out)}</strong><small>Expenses</small></div></div><div class="category-legend">${entries.map(([category,value],i)=>`<div class="legend-row"><span><i style="--legend-color:${colors[i%colors.length]}"></i>${esc(category)}</span><strong>${money(value)} <small>${t.out?Math.round(value/t.out*100):0}%</small></strong></div>`).join('')}</div></div>`:'<div class="empty">No expense data.</div>';
+  $('reportsModule').innerHTML=`<div class="card"><div class="cardhead"><div><h2>Financial Reports</h2><small class="muted">Built from your confirmed transactions</small></div><button id="printReport" class="btn-small">Export PDF</button></div><label>Month</label><input id="reportMonth" type="month" value="${esc(month)}"><div class="grid two report-metrics"><div class="metric"><small>Income</small><strong class="income">${money(t.inc)}</strong></div><div class="metric"><small>Expenses</small><strong class="expense">${money(t.out)}</strong></div></div><div class="stat-row"><span>Net cashflow</span><strong>${money(t.inc-t.out)}</strong></div></div><div class="card"><div class="cardhead"><div><h2>Cashflow trend</h2><small class="muted">Six-month income and expenses</small></div></div><div id="reportCashflowChart" class="chart-frame" role="img" aria-label="Six-month cashflow trend"></div></div><div class="card"><div class="cardhead"><div><h2>Spending by category</h2><small class="muted">${entries.length} active categories · ${money(t.out)} total</small></div></div>${breakdown}</div>`;
+  renderCashflowChart(rows,'reportCashflowChart');
   $('reportMonth').onchange=renderReports;$('printReport').onclick=()=>window.print();
 }
 
 function renderSettings(){
   $('settingsModule').innerHTML=`<div class="card"><h2>Profile</h2><div class="row"><span id="settingsAvatar" class="avatar">${esc(initials(collections.profile.name))}</span><div class="grow"><label>Display name</label><input id="profileNameInput" value="${esc(collections.profile.name||'MyBelanja')}"></div></div><label>Profile picture</label><input id="profilePicture" type="file" accept="image/*"><div class="actions"><button id="profileSave" class="btn-small">Save profile</button><button id="profileRemove" class="btn-light btn-small">Remove picture</button></div></div>
+  <div class="card"><div class="cardhead"><div><h2>Appearance</h2><small class="muted">Choose your preferred display</small></div></div><select id="themeSelect"><option value="system" ${appearance==='system'?'selected':''}>Use device setting</option><option value="light" ${appearance==='light'?'selected':''}>Light</option><option value="dark" ${appearance==='dark'?'selected':''}>Dark</option></select></div>
   <div class="card"><h2>Language / Bahasa</h2><div class="actions"><button id="setBM" class="btn-small">Bahasa Melayu</button><button id="setEN" class="${lang==='en'?'':'btn-light'} btn-small">English</button></div></div>
   <div class="card"><h2>Data & Backup</h2><p class="muted">All financial records, profile information and receipt images are stored locally on this device.</p><div class="actions"><button id="exportBackup" class="btn-small">Export backup</button><button id="importBackup" class="btn-light btn-small">Restore backup</button><input id="backupFile" type="file" accept="application/json,.json" class="hidden"></div><p class="notice" style="margin-top:12px">Restore validates the file, downloads a safety backup of current data, and requires confirmation before replacement.</p></div>
   <div class="card"><h2>Notifications</h2><label><input id="notifBudget" type="checkbox" ${collections.notificationPrefs.budget?'checked':''}> Budget and safe-to-spend alerts</label><label><input id="notifDebt" type="checkbox" ${collections.notificationPrefs.debt?'checked':''}> Debt and BNPL reminders</label><label><input id="notifPayday" type="checkbox" ${collections.notificationPrefs.payday?'checked':''}> Payday reminders</label><button id="notifSave" class="btn-small" style="margin-top:10px">Save preferences</button></div>
@@ -515,6 +581,7 @@ function renderSettings(){
   $('profileSave').onclick=async()=>{collections.profile.name=$('profileNameInput').value.trim()||'MyBelanja';await saveCollection('profile');applyProfile();toast('Profile saved')};
   $('profileRemove').onclick=async()=>{collections.profile.picture=null;$('profilePicture').value='';await saveCollection('profile');applyProfile();renderSettings();toast('Profile picture removed')};
   $('setBM').onclick=()=>setLanguage('ms');$('setEN').onclick=()=>setLanguage('en');
+  $('themeSelect').onchange=()=>{appearance=$('themeSelect').value;localStorage.setItem('myexpenses-theme',appearance);applyTheme();toast('Appearance updated')};
   $('notifSave').onclick=async()=>{collections.notificationPrefs={...collections.notificationPrefs,budget:$('notifBudget').checked,debt:$('notifDebt').checked,payday:$('notifPayday').checked};await saveCollection('notificationPrefs');toast('Notification preferences saved')};
   $('exportBackup').onclick=exportBackup;$('importBackup').onclick=()=>$('backupFile').click();$('backupFile').onchange=restoreBackup;
 }
@@ -525,6 +592,12 @@ function applyProfile(){
   if(collections.profile?.picture instanceof Blob){const img=document.createElement('img');img.src=URL.createObjectURL(collections.profile.picture);img.alt='Profile';img.style.cssText='width:42px;height:42px;border-radius:50%;object-fit:cover';av.appendChild(img)}else av.textContent=initials(name);
   $('greeting').textContent=new Date().getHours()<12?'Good morning':new Date().getHours()<18?'Good afternoon':'Good evening';
 }
+function applyTheme(){
+  const dark=appearance==='dark'||(appearance==='system'&&window.matchMedia?.('(prefers-color-scheme: dark)').matches);
+  document.documentElement.dataset.theme=dark?'dark':'light';
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content',dark?'#101827':'#101827');
+}
+window.matchMedia?.('(prefers-color-scheme: dark)').addEventListener?.('change',()=>{if(appearance==='system')applyTheme()});
 
 async function blobToData(blob){
   return await new Promise((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(r.result);r.onerror=reject;r.readAsDataURL(blob)});
@@ -586,6 +659,7 @@ function applyLanguage(){
 
 async function start(){
   await openDB();await loadCollections();
+  applyTheme();
   $('date').value=today();$('monthFilter').value=monthNow();
   fillCategories();applyProfile();applyLanguage();
   await render();

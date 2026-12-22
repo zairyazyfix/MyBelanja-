@@ -42,11 +42,17 @@
           <div class="metric"><small data-i18n="monthlyExpenses">Monthly Expenses</small><strong class="expense" id="spent">RM0.00</strong></div>
         </div>
 
+        <article class="card chart-card">
+          <div class="cardhead"><div><h2 data-i18n="cashflow">Cashflow</h2><small class="muted" data-i18n="sixMonthView">Income vs expenses · last 6 months</small></div><span class="chart-legend"><i class="legend-income"></i><span data-i18n="income">Income</span><i class="legend-expense"></i><span data-i18n="expense">Expense</span></span></div>
+          <div id="cashflowChart" class="chart-frame" role="img" aria-label="Monthly income and expense comparison"></div>
+          <div class="chart-footer"><span data-i18n="monthNet">This month net</span><strong id="monthNet">RM0.00</strong></div>
+        </article>
+
         <article class="card">
-          <div class="cardhead"><h2 data-i18n="budgetProgress">Monthly Budget</h2><button class="text-btn" data-nav="budgets" data-i18n="manage">Manage</button></div>
-          <div class="row between"><strong id="spentBudget">RM0.00</strong><small id="budgetTotal">of RM0.00</small></div>
+          <div class="cardhead"><div><h2 data-i18n="budgetProgress">Monthly Budget</h2><small class="muted" data-i18n="remainingBudget">Remaining budget</small></div><button class="text-btn" data-nav="budgets" data-i18n="manage">Manage</button></div>
+          <div class="row between"><strong id="budgetRemain" class="budget-remaining">RM0.00</strong><small id="budgetTotal">of RM0.00</small></div>
           <div class="progress"><div id="budgetBar" class="bar"></div></div>
-          <div class="row between"><small id="budgetPct">0% used</small><small id="budgetRemain">RM0.00 remaining</small></div>
+          <div class="row between"><small id="budgetPct">0% used</small><small id="spentBudget">RM0.00 spent</small></div>
         </article>
 
         <article class="card">
@@ -55,7 +61,7 @@
         </article>
 
         <article class="card">
-          <div class="cardhead"><h2 data-i18n="recentTransactions">Recent Transactions</h2><button class="text-btn" data-nav="history" data-i18n="viewAll">View all</button></div>
+          <div class="cardhead"><div><h2 data-i18n="recentTransactions">Recent Transactions</h2><small class="muted" data-i18n="monthActivity">Your activity this month</small></div><button class="text-btn" data-nav="history" data-i18n="viewAll">View all</button></div>
           <div id="recent"></div>
         </article>
 
@@ -124,11 +130,11 @@
     </main>
 
     <nav class="bottom-nav" aria-label="Primary navigation">
-      <button class="active" data-tab="home"><span>⌂</span><small data-i18n="home">Home</small></button>
-      <button data-tab="history"><span>▤</span><small data-i18n="history">History</small></button>
-      <button data-tab="add" class="nav-add"><span>＋</span></button>
-      <button data-tab="planner"><span>◷</span><small data-i18n="plan">Plan</small></button>
-      <button data-tab="more"><span>⚙</span><small data-i18n="more">More</small></button>
+      <button class="active" data-tab="home"><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/></svg></span><small data-i18n="home">Home</small></button>
+      <button data-tab="history"><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg></span><small data-i18n="history">History</small></button>
+      <button data-tab="add" class="nav-add" aria-label="Add transaction"><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></span></button>
+      <button data-tab="planner"><span><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="17" rx="2"/><path d="M16 2v4M8 2v4M3 10h18M8 14h3M8 17h6"/></svg></span><small data-i18n="plan">Plan</small></button>
+      <button data-tab="more"><span><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="m19.4 15 .1.1 1.4 1.1-1.4 2.4-1.7-.7a8 8 0 0 1-1.5.9l-.3 1.8h-2.8l-.3-1.8a8 8 0 0 1-1.5-.9l-1.7.7-1.4-2.4 1.4-1.1a7 7 0 0 1 0-1.8l-1.4-1.1 1.4-2.4 1.7.7a8 8 0 0 1 1.5-.9l.3-1.8h2.8l.3 1.8a8 8 0 0 1 1.5.9l1.7-.7 1.4 2.4-1.4 1.1a7 7 0 0 1 0 1.8Z"/></svg></span><small data-i18n="more">More</small></button>
     </nav>
   </div>
 
