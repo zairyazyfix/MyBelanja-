@@ -576,3 +576,24 @@ label { color: #cbd4e0; }
   .card { animation: glassFloatIn .48s ease both; }
 }
 @keyframes glassFloatIn { from { opacity: 0; transform: translateY(12px) scale(.988); } to { opacity: 1; transform: translateY(0) scale(1); } }
+
+/* Floating UI layer */
+body{padding-bottom:calc(112px + env(safe-area-inset-bottom))}
+.bottom-nav{left:12px;right:12px;bottom:calc(10px + env(safe-area-inset-bottom));height:70px;padding:7px 8px;border:1px solid rgba(235,224,196,.2);border-radius:35px;box-shadow:0 16px 36px rgba(0,0,0,.42),inset 0 1px 0 rgba(255,255,255,.1)}
+.bottom-nav button{border-radius:24px;transition:background .2s,color .2s,transform .12s}
+.bottom-nav button.active:not(.nav-add){background:rgba(217,189,120,.14)}
+.bottom-nav button:active{transform:scale(.94)}
+.bottom-nav .nav-add{margin:-28px auto 0;width:60px;height:60px}
+.toast{bottom:calc(96px + env(safe-area-inset-bottom))}
+.card,.metric,.module-link,.quick-card{-webkit-backdrop-filter:none;backdrop-filter:none}
+.menu-title{margin:18px 4px 10px;font-size:15px;color:#f2e3b8}
+.menu-title:first-child{margin-top:0}
+.module-link{display:flex;flex-direction:column;align-items:flex-start;gap:4px;min-height:112px;padding:14px;transition:transform .12s,border-color .2s}
+.module-link:active{transform:scale(.97)}
+.module-link svg{box-sizing:content-box;width:20px;height:20px;padding:8px;margin-bottom:4px;border-radius:12px;background:rgba(217,189,120,.13);fill:none;stroke:#e4c77e;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.modal{-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}
+.sheet{margin-bottom:0;padding-bottom:calc(20px + env(safe-area-inset-bottom));animation:sheetUp .25s ease}
+@keyframes sheetUp{from{transform:translateY(24px);opacity:0}}
+@media(min-width:760px){.bottom-nav{left:50%;right:auto;width:520px;border-radius:35px}.sheet{margin:auto}}
+@media(prefers-reduced-motion:reduce){.sheet{animation:none}}
+.topbar .add-fab{border-radius:50%!important;background:linear-gradient(145deg,#f1dfae,#d6b56d)!important;color:#101827!important}

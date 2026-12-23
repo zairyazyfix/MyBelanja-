@@ -451,24 +451,14 @@ function openModal(title,body,footer=''){
 $('modalClose').onclick=()=>$('modal').classList.add('hidden');$('modal').onclick=e=>{if(e.target=== $('modal'))$('modal').classList.add('hidden')};
 
 function renderMore(){
-  const modules=[
-    ['salary','Salary & Payday','Salary scheduling and history'],
-    ['deductions','Salary Deductions','EPF, SOCSO, EIS, PCB and custom'],
-    ['budgets','Budgets','Monthly, weekly and custom budgets'],
-    ['debt','Fixed Debt','Loans and monthly commitments'],
-    ['recurring','Recurring Expenses','Rules and upcoming payments'],
-    ['accounts','Accounts & Transfers','Cash, bank and e-wallet accounts'],
-    ['templates','Quick Templates','Reusable quick add cards'],
-    ['subscriptions','Subscriptions','Renewals and payment history'],
-    ['bnpl','BNPL','Instalments and settlements'],
-    ['calendar','Financial Calendar','Scheduled and completed events'],
-    ['safe','Safe-to-Spend','Available and reserved money'],
-    ['networth','Net Worth','Assets and liabilities'],
-    ['reports','Reports & PDF','Export real financial reports'],
-    ['settings','Settings & Backup','Profile, language and data']
+  const I={wallet:'M3 7h18v13H3zM3 7l13-4v4M17 13h.01',cal:'M3 5h18v16H3zM3 10h18M8 3v4M16 3v4',repeat:'M17 2l4 4-4 4M3 11V9a3 3 0 0 1 3-3h15M7 22l-4-4 4-4M21 13v2a3 3 0 0 1-3 3H3',card:'M2 5h20v14H2zM2 10h20',chart:'M4 20V10M12 20V4M20 20v-7',shield:'M12 3l8 3v6c0 5-4 8-8 9-4-1-8-4-8-9V6z',user:'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8M4 21c1-5 15-5 16 0',gear:'M4 7h10M18 7h2M4 17h2M10 17h10M14 5v4M6 15v4'};
+  const groups=[
+    ['Finance Tools',[['budgets','Budgets','Spending limits','chart'],['templates','Quick Templates','Reusable entries','repeat'],['salary','Salary & Payday','Schedule and history','wallet'],['deductions','Deductions','EPF, SOCSO, EIS, PCB','card'],['accounts','Accounts','Cash, bank, e-wallet','wallet'],['debt','Debt Management','Loans and commitments','card'],['recurring','Recurring Expenses','Repeat payments','repeat'],['savings','Savings','Goals and progress','shield'],['subscriptions','Subscriptions','Renewals','repeat'],['bnpl','BNPL','Instalments','card']]],
+    ['Planning & Reports',[['calendar','Calendar','Financial events','cal'],['safe','Financial Safety','Safe-to-Spend','shield'],['networth','Net Worth','Assets and liabilities','chart'],['reports','Reports','Summaries and PDF','chart']]],
+    ['Application',[['settings','Settings','Language and display','gear'],['settings','Backup & Restore','Protect your data','shield','Data & Backup'],['settings','Profile','Name and picture','user','Profile'],['settings','About MyBelanja','GOBROKE STUDIO','user','About MyBelanja']]]
   ];
-  $('moduleList').innerHTML=modules.map(([id,title,sub])=>`<button type="button" class="module-link" data-open="${id}"><strong>${esc(title)}</strong><small>${esc(sub)}</small></button>`).join('');
-  document.querySelectorAll('[data-open]').forEach(b=>b.onclick=()=>openModule(b.dataset.open));
+  $('moduleList').innerHTML=groups.map(([name,items])=>`<h2 class="menu-title">${esc(name)}</h2><div class="module-grid">${items.map(([id,title,sub,icon,jump])=>`<button type="button" class="module-link" data-open="${id}" data-jump="${esc(jump||'')}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${I[icon]}"/></svg><strong>${esc(title)}</strong><small>${esc(sub)}</small></button>`).join('')}</div>`).join('');
+  $('moduleList').querySelectorAll('[data-open]').forEach(b=>b.onclick=()=>{openModule(b.dataset.open);const j=b.dataset.jump;if(j)setTimeout(()=>[...document.querySelectorAll('#settingsModule h2')].find(h=>h.textContent===j)?.closest('.card').scrollIntoView(),350)});
 }
 function renderPlanner(){
   $('plannerGrid').innerHTML=[['salary','Salary & Payday'],['deductions','Deductions'],['budgets','Budget'],['safe','Safe-to-Spend'],['calendar','Calendar']].map(([id,title])=>`<button class="module-link" data-open="${id}"><strong>${esc(title)}</strong></button>`).join('');
