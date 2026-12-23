@@ -12,7 +12,7 @@ Offline-first personal finance PWA by GOBROKE STUDIO.
 - Subscriptions and BNPL instalments
 - Financial calendar, Safe-to-Spend and net worth
 - Local receipt storage and manual receipt-detail entry
-- Date-grouped transaction history with details, swipe shortcuts and an 8-second undo window for deletes
+- Date-grouped transaction history with details and an 8-second undo window for deletes
 - Localized RM currency and day/month/year dates
 - Accessible loading skeletons and reusable empty states
 - Optional haptic feedback on supported devices

@@ -221,13 +221,6 @@ main { padding: 17px 15px 20px; }
 .tx:first-child { border-top: 0; }
 .tx-content { position: relative; z-index: 1; background: var(--card); transition: transform .2s ease; }
 .tx-main { display: flex; width: 100%; align-items: center; gap: 11px; padding: 1px 0; border-radius: 0 !important; background: transparent !important; color: var(--ink) !important; text-align: left; touch-action: pan-y; }
-.tx.swiping .tx-content { transition: none; }
-.tx.swiped .tx-content { transform: translateX(-132px); }
-.tx-swipe-actions { position: absolute; z-index: 0; top: 11px; right: 0; bottom: 11px; display: flex; width: 126px; align-items: stretch; justify-content: flex-end; gap: 5px; }
-.tx-swipe-actions button { display: flex; width: 59px; flex-direction: column; align-items: center; justify-content: center; gap: 3px; padding: 5px 2px; border-radius: 11px; font-size: 9px; font-weight: 700; }
-.tx-swipe-actions svg { width: 17px; height: 17px; }
-.swipe-edit { background: #f0ead9; color: #80652b; }
-.swipe-delete { background: #f8e9e7; color: #a64641; }
 .tx .actions { position: relative; z-index: 2; }
 .tx-main .grow { overflow: hidden; }
 .category-icon { display: grid; width: 39px; height: 39px; flex: 0 0 39px; place-items: center; border: 1px solid #ece6d8; border-radius: 13px; background: linear-gradient(145deg, #fcfaf4, #f3efe4); color: #947839; }
@@ -414,8 +407,6 @@ html[data-theme="dark"] .progress { background: #303949; }
 html[data-theme="dark"] .skeleton-circle, html[data-theme="dark"] .skeleton-lines i, html[data-theme="dark"] .skeleton-value { background: linear-gradient(100deg,#2c3542 25%,#394454 42%,#2c3542 63%); background-size: 300% 100%; }
 html[data-theme="dark"] .empty-art { border-color: #51462e; background: #29261e; color: #dfc77f; }
 html[data-theme="dark"] .empty-action { border-color: #554a32; background: #302b20; color: #e3cb87; }
-html[data-theme="dark"] .swipe-edit { background: #3b3426; color: #ebd38e; }
-html[data-theme="dark"] .swipe-delete { background: #3d292b; color: #f2a4a0; }
 html[data-theme="dark"] .tx-content { background: var(--card); }
 @media (min-width: 760px) {
   body { background-color: #e8e5de; }
@@ -597,3 +588,17 @@ body{padding-bottom:calc(112px + env(safe-area-inset-bottom))}
 @media(min-width:760px){.bottom-nav{left:50%;right:auto;width:520px;border-radius:35px}.sheet{margin:auto}}
 @media(prefers-reduced-motion:reduce){.sheet{animation:none}}
 .topbar .add-fab{border-radius:50%!important;background:linear-gradient(145deg,#f1dfae,#d6b56d)!important;color:#101827!important}
+
+.confirm{width:min(340px,calc(100vw - 32px));padding:20px;border:1px solid rgba(235,224,196,.25);border-radius:24px;background:rgba(21,34,55,.97);color:#f2f5fa;box-shadow:0 24px 60px rgba(0,0,0,.45)}
+.confirm::backdrop{background:rgba(5,10,20,.65)}
+.confirm p{margin:0 0 16px;overflow-wrap:anywhere}
+.confirm .actions{display:flex;justify-content:flex-end;gap:10px}
+.confirm button{min-height:44px;padding:0 18px}
+.modal{transition:opacity .2s,display .2s allow-discrete}
+.modal.hidden{opacity:0}
+@starting-style{.modal{opacity:0}}
+main .grid.two:not(#accountFields){margin-bottom:13px}
+#txForm .grid.two,#history .grid.two{margin-bottom:0}
+.chart-card .cardhead{flex-wrap:wrap}
+.chart-legend{white-space:nowrap}
+.text-btn{color:#f0d99c}

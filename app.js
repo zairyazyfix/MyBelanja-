@@ -189,7 +189,7 @@ async function render(){
 
   const recent=cur.slice().sort((a,b)=>String(b.date).localeCompare(String(a.date)||'')||Number(b.id)-Number(a.id)).slice(0,5);
   $('recent').innerHTML=recent.length?recent.map(transactionHtml).join(''):emptyState({title:'No transactions yet',description:'Your recent activity will appear here after you add a transaction.',actionLabel:'Add transaction',actionTab:'add',icon:'inbox'});
-  wireTransactionGestures($('recent'));
+  
   renderQuick();
   await renderHistory(rows);
   renderUpcoming(rows);
@@ -206,39 +206,9 @@ function transactionHtml(x){
   const cls=x.type==='in'?'in':x.type==='out'?'out':'';
   const category=x.category||x.type;
   const id=Number(x.id);
-  return `<div class="tx" data-transaction-id="${id}"><div class="tx-swipe-actions" aria-label="Transaction actions"><button type="button" class="swipe-edit" aria-label="Edit ${esc(x.title)}" onclick="event.stopPropagation();editTransaction(${id})">${actionIcon('edit')}<span>Edit</span></button><button type="button" class="swipe-delete" aria-label="Delete ${esc(x.title)}" onclick="event.stopPropagation();deleteTransactionConfirm(${id})">${actionIcon('delete')}<span>Delete</span></button></div><div class="tx-content"><button type="button" class="tx-main" onclick="if(!this.closest('.tx').classList.contains('swiped'))showTransactionDetails(${id})"><span class="category-icon">${categorySvg(category,x.type)}</span><span class="grow"><span class="txname">${esc(x.title)}</span><small>${esc(category)} · ${formatDate(x.date)}${x.receipt?' · Receipt':''}</small></span><span class="amount ${cls}">${sign}${money(x.amount)}</span></button><div class="actions"><button class="btn-light btn-small" onclick="editTransaction(${id})">Edit</button><button class="btn-red btn-small" onclick="deleteTransactionConfirm(${id})">Delete</button></div></div></div>`;
-}
-function actionIcon(name){
-  const paths={edit:'<path d="m4 16.5-.8 4.3 4.3-.8L20 7.5 16.5 4 4 16.5Z"/><path d="m14.8 5.7 3.5 3.5"/>',delete:'<path d="M4 7h16M10 11v6m4-6v6M6 7l1 14h10l1-14M9 7V4h6v3"/>'};
-  return `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${paths[name]}</svg>`;
-}
-function wireTransactionGestures(container){
-  container.querySelectorAll('.tx-main').forEach(card=>{
-    if(card.dataset.swipeBound)return;
-    card.dataset.swipeBound='true';
-    let startX=0,startY=0,lastX=0,horizontal=false;
-    card.addEventListener('pointerdown',event=>{
-      if(event.pointerType!=='touch')return;
-      startX=lastX=event.clientX;startY=event.clientY;horizontal=false;
-    },{passive:true});
-    card.addEventListener('pointermove',event=>{
-      if(event.pointerType!=='touch'||!startX)return;
-      const dx=event.clientX-startX,dy=event.clientY-startY;
-      if(!horizontal&&Math.abs(dx)>10&&Math.abs(dx)>Math.abs(dy))horizontal=true;
-      if(horizontal&&dx<0){event.preventDefault();lastX=dx;card.closest('.tx').classList.add('swiping')}
-    },{passive:false});
-    card.addEventListener('pointerup',event=>{
-      if(event.pointerType!=='touch'||!startX)return;
-      const tx=card.closest('.tx');
-      if(horizontal&&lastX<-52){tx.classList.add('swiped');haptic('selection');}
-      else if(horizontal){tx.classList.remove('swiped')}
-      tx.classList.remove('swiping');startX=0;lastX=0;horizontal=false;
-    },{passive:true});
-    card.addEventListener('pointercancel',()=>{card.closest('.tx').classList.remove('swiping');startX=0;lastX=0;horizontal=false},{passive:true});
-  });
+  return `<div class="tx" data-transaction-id="${id}"><div class="tx-content"><button type="button" class="tx-main" onclick="showTransactionDetails(${id})"><span class="category-icon">${categorySvg(category,x.type)}</span><span class="grow"><span class="txname">${esc(x.title)}</span><small>${esc(category)} · ${formatDate(x.date)}${x.receipt?' · Receipt':''}</small></span><span class="amount ${cls}">${sign}${money(x.amount)}</span></button><div class="actions"><button class="btn-light btn-small" onclick="editTransaction(${id})">Edit</button><button class="btn-red btn-small" onclick="deleteTransactionConfirm(${id})">Delete</button></div></div></div>`;
 }
 document.addEventListener('click',event=>{
-  if(!event.target.closest('.tx'))document.querySelectorAll('.tx.swiped').forEach(tx=>tx.classList.remove('swiped'));
   const action=event.target.closest('[data-empty-nav]');
   if(action){show(action.dataset.emptyNav);if(action.dataset.emptyAction)setTimeout(()=>$(action.dataset.emptyAction)?.click(),0)}
 });
@@ -301,7 +271,7 @@ async function renderHistory(rows){
   }
   const grouped=list.reduce((groups,tx)=>{(groups[tx.date] ||= []).push(tx);return groups},{});
   $('list').innerHTML=Object.entries(grouped).map(([date,items])=>`<section class="tx-date-group"><h3>${esc(formatDateHeading(date))}<span>${items.length}</span></h3>${items.map(transactionHtml).join('')}</section>`).join('');
-  wireTransactionGestures($('list'));
+  
 }
 
 function formatDateHeading(date){
@@ -340,7 +310,7 @@ window.deleteTransactionConfirm=async id=>{
   if(!transaction||pendingDelete(id))return;
   const message=`Delete "${transaction.title}" (${money(transaction.amount)}, ${formatDate(transaction.date)})? You can undo this for 8 seconds.`;
   haptic('warning');
-  if(!confirm(message))return;
+  if(!await askConfirm(message))return;
   const queue=readDeleteQueue(),expiresAt=Date.now()+DELETE_UNDO_MS;
   queue[String(id)]=expiresAt;writeDeleteQueue(queue);
   schedulePendingDelete(id,expiresAt);
@@ -450,18 +420,27 @@ function openModal(title,body,footer=''){
 }
 $('modalClose').onclick=()=>$('modal').classList.add('hidden');$('modal').onclick=e=>{if(e.target=== $('modal'))$('modal').classList.add('hidden')};
 
+const MENU_ICONS={wallet:'M3 7h18v13H3zM3 7l13-4v4M17 13h.01',cal:'M3 5h18v16H3zM3 10h18M8 3v4M16 3v4',repeat:'M17 2l4 4-4 4M3 11V9a3 3 0 0 1 3-3h15M7 22l-4-4 4-4M21 13v2a3 3 0 0 1-3 3H3',card:'M2 5h20v14H2zM2 10h20',chart:'M4 20V10M12 20V4M20 20v-7',shield:'M12 3l8 3v6c0 5-4 8-8 9-4-1-8-4-8-9V6z',user:'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8M4 21c1-5 15-5 16 0',gear:'M4 7h10M18 7h2M4 17h2M10 17h10M14 5v4M6 15v4'};
+function askConfirm(message){
+  return new Promise(done=>{
+    const d=document.createElement('dialog'),en=lang==='en';d.className='confirm';
+    d.innerHTML=`<p></p><form method="dialog" class="actions"><button class="btn-light" value="no">${en?'Cancel':'Batal'}</button><button value="yes">${en?'Confirm':'Sahkan'}</button></form>`;
+    d.querySelector('p').textContent=message;
+    d.addEventListener('close',()=>{d.remove();done(d.returnValue==='yes')});
+    document.body.append(d);d.showModal();
+  });
+}
 function renderMore(){
-  const I={wallet:'M3 7h18v13H3zM3 7l13-4v4M17 13h.01',cal:'M3 5h18v16H3zM3 10h18M8 3v4M16 3v4',repeat:'M17 2l4 4-4 4M3 11V9a3 3 0 0 1 3-3h15M7 22l-4-4 4-4M21 13v2a3 3 0 0 1-3 3H3',card:'M2 5h20v14H2zM2 10h20',chart:'M4 20V10M12 20V4M20 20v-7',shield:'M12 3l8 3v6c0 5-4 8-8 9-4-1-8-4-8-9V6z',user:'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8M4 21c1-5 15-5 16 0',gear:'M4 7h10M18 7h2M4 17h2M10 17h10M14 5v4M6 15v4'};
   const groups=[
     ['Finance Tools',[['budgets','Budgets','Spending limits','chart'],['templates','Quick Templates','Reusable entries','repeat'],['salary','Salary & Payday','Schedule and history','wallet'],['deductions','Deductions','EPF, SOCSO, EIS, PCB','card'],['accounts','Accounts','Cash, bank, e-wallet','wallet'],['debt','Debt Management','Loans and commitments','card'],['recurring','Recurring Expenses','Repeat payments','repeat'],['savings','Savings','Goals and progress','shield'],['subscriptions','Subscriptions','Renewals','repeat'],['bnpl','BNPL','Instalments','card']]],
     ['Planning & Reports',[['calendar','Calendar','Financial events','cal'],['safe','Financial Safety','Safe-to-Spend','shield'],['networth','Net Worth','Assets and liabilities','chart'],['reports','Reports','Summaries and PDF','chart']]],
     ['Application',[['settings','Settings','Language and display','gear'],['settings','Backup & Restore','Protect your data','shield','Data & Backup'],['settings','Profile','Name and picture','user','Profile'],['settings','About MyBelanja','GOBROKE STUDIO','user','About MyBelanja']]]
   ];
-  $('moduleList').innerHTML=groups.map(([name,items])=>`<h2 class="menu-title">${esc(name)}</h2><div class="module-grid">${items.map(([id,title,sub,icon,jump])=>`<button type="button" class="module-link" data-open="${id}" data-jump="${esc(jump||'')}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${I[icon]}"/></svg><strong>${esc(title)}</strong><small>${esc(sub)}</small></button>`).join('')}</div>`).join('');
+  $('moduleList').innerHTML=groups.map(([name,items])=>`<h2 class="menu-title">${esc(name)}</h2><div class="module-grid">${items.map(([id,title,sub,icon,jump])=>`<button type="button" class="module-link" data-open="${id}" data-jump="${esc(jump||'')}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${MENU_ICONS[icon]}"/></svg><strong>${esc(title)}</strong><small>${esc(sub)}</small></button>`).join('')}</div>`).join('');
   $('moduleList').querySelectorAll('[data-open]').forEach(b=>b.onclick=()=>{openModule(b.dataset.open);const j=b.dataset.jump;if(j)setTimeout(()=>[...document.querySelectorAll('#settingsModule h2')].find(h=>h.textContent===j)?.closest('.card').scrollIntoView(),350)});
 }
 function renderPlanner(){
-  $('plannerGrid').innerHTML=[['salary','Salary & Payday'],['deductions','Deductions'],['budgets','Budget'],['safe','Safe-to-Spend'],['calendar','Calendar']].map(([id,title])=>`<button class="module-link" data-open="${id}"><strong>${esc(title)}</strong></button>`).join('');
+  $('plannerGrid').innerHTML=[['salary','Salary & Payday','wallet'],['deductions','Deductions','card'],['budgets','Budget','chart'],['safe','Safe-to-Spend','shield'],['calendar','Calendar','cal']].map(([id,title,icon])=>`<button class="module-link" data-open="${id}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${MENU_ICONS[icon]}"/></svg><strong>${esc(title)}</strong></button>`).join('');
   document.querySelectorAll('[data-open]').forEach(b=>b.onclick=()=>openModule(b.dataset.open));
 }
 
@@ -517,7 +496,7 @@ function renderTemplates(){
   $('templateModule').innerHTML=`<div class="card"><div class="cardhead"><h2>Quick Add Templates</h2><button id="addTemplate" class="btn-small">Add template</button></div><div id="templateList"></div></div>`;
   const draw=()=>{$('templateList').innerHTML=collections.templates.length?collections.templates.map(t=>`<div class="list-item"><div class="row between"><div><strong>${esc(t.icon||'●')} ${esc(t.name)}</strong><br><small>${esc(t.category)} · ${money(t.amount)}</small></div><div><button class="btn-light btn-small" data-template-edit="${esc(t.id)}">Edit</button> <button class="btn-red btn-small" data-template-delete="${esc(t.id)}">Delete</button></div></div></div>`).join(''):'<div class="empty">No templates yet.</div>';
     document.querySelectorAll('[data-template-edit]').forEach(b=>b.onclick=()=>templateForm(b.dataset.templateEdit));
-    document.querySelectorAll('[data-template-delete]').forEach(b=>b.onclick=async()=>{if(confirm('Delete template? Previous transactions will remain.')){collections.templates=collections.templates.filter(t=>t.id!==b.dataset.templateDelete);await saveCollection('templates');draw();await render();toast('Template deleted')}})};
+    document.querySelectorAll('[data-template-delete]').forEach(b=>b.onclick=async()=>{if(await askConfirm('Delete template? Previous transactions will remain.')){collections.templates=collections.templates.filter(t=>t.id!==b.dataset.templateDelete);await saveCollection('templates');draw();await render();toast('Template deleted')}})};
   draw();$('addTemplate').onclick=()=>templateForm();
 }
 function templateForm(id){
@@ -581,7 +560,7 @@ function renderDebt(){
   const list=collections.debts;
   $('debtList').innerHTML=list.length?list.map(d=>`<div class="list-item"><div class="row between"><div><strong>${esc(d.name)}</strong><br><small>${esc(d.lender)} · ${esc(d.status||'Upcoming')}</small></div><strong>${money(d.outstanding)}</strong></div><small>Instalment ${money(d.monthlyInstalment)} · Due ${formatDate(d.nextPayment||d.dueDate)}</small><div class="actions"><button class="btn-light btn-small" data-debt-pay="${esc(d.id)}">Record payment</button><button class="btn-red btn-small" data-debt-delete="${esc(d.id)}">Delete</button></div></div>`).join(''):emptyState({title:'No debts or commitments',description:'Add a recurring payment or debt to keep due dates in view.',actionLabel:'Add debt',actionTab:'debt',actionId:'addDebt',icon:'debt'});
   document.querySelectorAll('[data-debt-pay]').forEach(b=>b.onclick=()=>debtPayment(b.dataset.debtPay));
-  document.querySelectorAll('[data-debt-delete]').forEach(b=>b.onclick=async()=>{if(confirm('Delete this debt record?')){collections.debts=collections.debts.filter(d=>d.id!==b.dataset.debtDelete);await saveCollection('debts');renderDebt();toast('Debt deleted')}});
+  document.querySelectorAll('[data-debt-delete]').forEach(b=>b.onclick=async()=>{if(await askConfirm('Delete this debt record?')){collections.debts=collections.debts.filter(d=>d.id!==b.dataset.debtDelete);await saveCollection('debts');renderDebt();toast('Debt deleted')}});
   $('addDebt').onclick=()=>{openModal('New Debt',`<label>Debt name</label><input id="mdName"><label>Lender</label><input id="mdLender"><label>Original amount</label><input id="mdOriginal" type="number" step="0.01"><label>Outstanding balance</label><input id="mdOutstanding" type="number" step="0.01"><label>Monthly instalment</label><input id="mdInstalment" type="number" step="0.01"><label>Interest rate (%)</label><input id="mdInterest" type="number" step="0.01"><label>Due date</label><input id="mdDue" type="date"><label>Start date</label><input id="mdStart" type="date"><label>Notes</label><textarea id="mdNotes"></textarea>`);
     $('modalBody').insertAdjacentHTML('beforeend','<div class="actions"><button id="mdSave">Save debt</button></div>');
     $('mdSave').onclick=async()=>{const name=$('mdName').value.trim();if(!name)return toast('Debt name required.');collections.debts.push({id:uid(),name,lender:$('mdLender').value.trim(),original:Number($('mdOriginal').value||0),outstanding:Number($('mdOutstanding').value||0),monthlyInstalment:Number($('mdInstalment').value||0),interest:Number($('mdInterest').value||0),dueDate:$('mdDue').value,nextPayment:$('mdDue').value,startDate:$('mdStart').value,notes:$('mdNotes').value,status:'Upcoming',payments:[]});await saveCollection('debts');$('modal').classList.add('hidden');renderDebt();await render();toast('Debt saved')}
@@ -601,7 +580,7 @@ function renderRecurring(){
   $('recurringModule').innerHTML=`<div class="card"><div class="cardhead"><h2>Recurring Expenses</h2><button id="addRecurring" class="btn-small">Add schedule</button></div><div id="recurringList"></div></div>`;
   $('recurringList').innerHTML=collections.recurring.length?collections.recurring.map(r=>`<div class="list-item"><div class="row between"><div><strong>${esc(r.name)}</strong><br><small>${esc(r.frequency)} · ${formatDate(r.nextPayment)} · ${esc(r.status||'active')}</small></div><strong>${money(r.amount)}</strong></div><div class="actions"><button class="btn-light btn-small" data-recurring-toggle="${esc(r.id)}">${r.status==='paused'?'Resume':'Pause'}</button><button class="btn-red btn-small" data-recurring-delete="${esc(r.id)}">Delete</button></div></div>`).join(''):emptyState({title:'No recurring expenses',description:'Add recurring bills so you can keep track of their next due dates.',actionLabel:'Add schedule',actionTab:'recurring',actionId:'addRecurring',icon:'chart'});
   document.querySelectorAll('[data-recurring-toggle]').forEach(b=>b.onclick=async()=>{const r=collections.recurring.find(x=>x.id===b.dataset.recurringToggle);r.status=r.status==='paused'?'active':'paused';await saveCollection('recurring');renderRecurring();toast(r.status==='paused'?'Schedule paused':'Schedule resumed')});
-  document.querySelectorAll('[data-recurring-delete]').forEach(b=>b.onclick=async()=>{const item=collections.recurring.find(r=>r.id===b.dataset.recurringDelete);if(!item||!confirm(`Delete recurring expense "${item.name}"?`))return;collections.recurring=collections.recurring.filter(r=>r.id!==b.dataset.recurringDelete);await saveCollection('recurring');renderRecurring();toast('Schedule deleted')});
+  document.querySelectorAll('[data-recurring-delete]').forEach(b=>b.onclick=async()=>{const item=collections.recurring.find(r=>r.id===b.dataset.recurringDelete);if(!item||!await askConfirm(`Delete recurring expense "${item.name}"?`))return;collections.recurring=collections.recurring.filter(r=>r.id!==b.dataset.recurringDelete);await saveCollection('recurring');renderRecurring();toast('Schedule deleted')});
   $('addRecurring').onclick=()=>{openModal('Recurring Expense',`<label>Name</label><input id="mrName"><label>Amount</label><input id="mrAmount" type="number" step="0.01"><label>Category</label><input id="mrCategory" value="Bills"><label>Frequency</label><select id="mrFrequency"><option value="daily">Daily</option><option value="weekly">Weekly</option><option value="monthly">Monthly</option><option value="yearly">Yearly</option><option value="custom">Custom</option></select><label>Start date</label><input id="mrStart" type="date" value="${today()}"><label>Next payment</label><input id="mrNext" type="date" value="${today()}">`);
     $('modalBody').insertAdjacentHTML('beforeend','<div class="actions"><button id="mrSave">Save schedule</button></div>');
     $('mrSave').onclick=async()=>{const name=$('mrName').value.trim();if(!name)return toast('Name required.');collections.recurring.push({id:uid(),name,amount:Number($('mrAmount').value||0),category:$('mrCategory').value,frequency:$('mrFrequency').value,startDate:$('mrStart').value,nextPayment:$('mrNext').value,status:'active'});await saveCollection('recurring');$('modal').classList.add('hidden');renderRecurring();await render();toast('Recurring expense saved')}
@@ -612,7 +591,7 @@ function renderSavings(){
   $('savingsModule').innerHTML=`<div class="card"><div class="cardhead"><h2>Savings Goals</h2><button id="addGoal" class="btn-small">Add goal</button></div><div id="goalList"></div></div>`;
   const draw=()=>{$('goalList').innerHTML=collections.savings.length?collections.savings.map(g=>`<div class="list-item"><div class="row between"><div><strong>${esc(g.name)}</strong><br><small>${g.targetDate?formatDate(g.targetDate):'No target date'}</small></div><strong>${money(g.saved||0)} / ${money(g.target||0)}</strong></div><div class="progress"><div class="bar" style="width:${g.target?Math.min(100,g.saved/g.target*100):0}%"></div></div><div class="actions"><button class="btn-light btn-small" data-goal-add="${esc(g.id)}">Add contribution</button><button class="btn-red btn-small" data-goal-delete="${esc(g.id)}">Archive</button></div></div>`).join(''):emptyState({title:'No savings goals yet',description:'Create a goal and record contributions as you make progress.',actionLabel:'Create goal',actionTab:'savings',actionId:'addGoal',icon:'savings'});
     document.querySelectorAll('[data-goal-add]').forEach(b=>b.onclick=()=>savingsContribution(b.dataset.goalAdd));
-    document.querySelectorAll('[data-goal-delete]').forEach(b=>b.onclick=async()=>{const goal=collections.savings.find(g=>g.id===b.dataset.goalDelete);if(!goal||!confirm(`Archive savings goal "${goal.name}"?`))return;collections.savings=collections.savings.filter(g=>g.id!==b.dataset.goalDelete);await saveCollection('savings');draw();await render();toast('Goal archived')})};draw();
+    document.querySelectorAll('[data-goal-delete]').forEach(b=>b.onclick=async()=>{const goal=collections.savings.find(g=>g.id===b.dataset.goalDelete);if(!goal||!await askConfirm(`Archive savings goal "${goal.name}"?`))return;collections.savings=collections.savings.filter(g=>g.id!==b.dataset.goalDelete);await saveCollection('savings');draw();await render();toast('Goal archived')})};draw();
   $('addGoal').onclick=()=>{openModal('New Savings Goal',`<label>Goal name</label><input id="msName"><label>Target amount</label><input id="msTarget" type="number" step="0.01"><label>Current saved</label><input id="msSaved" type="number" step="0.01" value="0"><label>Target date</label><input id="msDate" type="date">`);
     $('modalBody').insertAdjacentHTML('beforeend','<div class="actions"><button id="msSave">Save goal</button></div>');
     $('msSave').onclick=async()=>{const name=$('msName').value.trim();if(!name)return toast('Goal name required.');collections.savings.push({id:uid(),name,target:Number($('msTarget').value||0),saved:Number($('msSaved').value||0),targetDate:$('msDate').value,contributions:[]});await saveCollection('savings');$('modal').classList.add('hidden');draw();await render();toast('Savings goal saved')}
@@ -649,7 +628,7 @@ function renderBNPL(){
   $('bnplModule').innerHTML=`<div class="card"><div class="cardhead"><h2>BNPL Purchases</h2><button id="addBNPL" class="btn-small">Add purchase</button></div><div id="bnplList"></div></div>`;
   const draw=()=>{$('bnplList').innerHTML=collections.bnpl.length?collections.bnpl.map(p=>{const remaining=p.instalments?.filter(i=>i.status!=='paid').length||0;return `<div class="list-item"><div class="list-item-main">${logoHtml(p.photo,p.provider||p.purchaseName)}<div class="row between"><div><strong>${esc(p.provider)} · ${esc(p.purchaseName)}</strong><br><small>${remaining} instalments remaining · ${esc(p.status||'active')}</small></div><strong>${money(p.outstanding)}</strong></div></div><div class="actions"><button class="btn-light btn-small" data-bnpl-pay="${esc(p.id)}">Record payment</button><button class="btn-red btn-small" data-bnpl-delete="${esc(p.id)}">Delete</button></div></div>`}).join(''):'<div class="empty">No BNPL purchases.</div>';
     document.querySelectorAll('[data-bnpl-pay]').forEach(b=>b.onclick=()=>bnplPayment(b.dataset.bnplPay));
-    document.querySelectorAll('[data-bnpl-delete]').forEach(b=>b.onclick=async()=>{if(confirm('Delete this BNPL record?')){collections.bnpl=collections.bnpl.filter(p=>p.id!==b.dataset.bnplDelete);await saveCollection('bnpl');draw();await render();toast('BNPL record deleted')}})};draw();
+    document.querySelectorAll('[data-bnpl-delete]').forEach(b=>b.onclick=async()=>{if(await askConfirm('Delete this BNPL record?')){collections.bnpl=collections.bnpl.filter(p=>p.id!==b.dataset.bnplDelete);await saveCollection('bnpl');draw();await render();toast('BNPL record deleted')}})};draw();
   $('addBNPL').onclick=()=>{openModal('New BNPL Purchase',`<label>Provider</label><select id="mbProvider"><option>Atome</option><option>SPayLater</option><option>Grab PayLater</option><option>Custom</option></select><label>Purchase name</label><input id="mbName"><label>Logo / icon photo</label><input id="mbPhoto" type="file" accept="image/*"><img id="mbPhotoPreview" class="photo-preview hidden" alt="BNPL logo preview"><label>Purchase amount</label><input id="mbAmount" type="number" step="0.01"><label>Number of instalments</label><input id="mbCount" type="number" min="1" step="1" value="3"><label>First payment date</label><input id="mbFirst" type="date" value="${today()}"><label>Payment frequency</label><select id="mbFrequency"><option value="monthly">Monthly</option><option value="biweekly">Fortnightly</option><option value="weekly">Weekly</option></select>`);
     let photo=null;$('mbPhoto').onchange=e=>{photo=e.target.files[0]||null;if(photo){$('mbPhotoPreview').src=URL.createObjectURL(photo);$('mbPhotoPreview').classList.remove('hidden')}else $('mbPhotoPreview').classList.add('hidden')};
     $('modalBody').insertAdjacentHTML('beforeend','<div class="actions"><button id="mbSave">Save purchase</button></div>');
@@ -789,7 +768,7 @@ async function restoreBackup(event){
   try{
     const data=JSON.parse(await file.text());
     if(!['MyBelanja','MyExpenses'].includes(data.app)||!Array.isArray(data.transactions))throw new Error('Invalid MyBelanja backup file');
-    if(!confirm('Restore this backup and replace current records? A safety backup will be downloaded first.'))return;
+    if(!await askConfirm('Restore this backup and replace current records? A safety backup will be downloaded first.'))return;
     await exportBackup();
     clearPendingDeleteQueue();
     const txStore=db.transaction(TX_STORE,'readwrite').objectStore(TX_STORE);await new Promise((res,rej)=>{const r=txStore.clear();r.onsuccess=res;r.onerror=()=>rej(r.error)});
