@@ -368,7 +368,9 @@ function clearPendingDeleteQueue(){
   deleteTimers.clear();localStorage.removeItem(DELETE_QUEUE_KEY);
 }
 
+let currentRoute='home';
 function show(tab){
+  currentRoute=tab;
   haptic('selection');
   document.querySelectorAll('main > section').forEach(s=>s.classList.add('hidden'));
   $(tab)?.classList.remove('hidden');
@@ -437,7 +439,7 @@ function renderMore(){
     ['Application',[['settings','Settings','Language and display','gear'],['settings','Backup & Restore','Protect your data','shield','Data & Backup'],['settings','Profile','Name and picture','user','Profile'],['settings','About MyBelanja','GOBROKE STUDIO','user','About MyBelanja']]]
   ];
   $('moduleList').innerHTML=groups.map(([name,items])=>`<h2 class="menu-title">${esc(name)}</h2><div class="module-grid">${items.map(([id,title,sub,icon,jump])=>`<button type="button" class="module-link" data-open="${id}" data-jump="${esc(jump||'')}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${MENU_ICONS[icon]}"/></svg><strong>${esc(title)}</strong><small>${esc(sub)}</small></button>`).join('')}</div>`).join('');
-  $('moduleList').querySelectorAll('[data-open]').forEach(b=>b.onclick=()=>{openModule(b.dataset.open);const j=b.dataset.jump;if(j)setTimeout(()=>[...document.querySelectorAll('#settingsModule h2')].find(h=>h.textContent===j)?.closest('.card').scrollIntoView(),350)});
+  $('moduleList').querySelectorAll('[data-open]').forEach(b=>b.onclick=()=>goTo(b.dataset.open,b.dataset.jump));
 }
 function renderPlanner(){
   $('plannerGrid').innerHTML=[['salary','Salary & Payday','wallet'],['deductions','Deductions','card'],['budgets','Budget','chart'],['safe','Safe-to-Spend','shield'],['calendar','Calendar','cal']].map(([id,title,icon])=>`<button class="module-link" data-open="${id}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${MENU_ICONS[icon]}"/></svg><strong>${esc(title)}</strong></button>`).join('');
@@ -810,6 +812,51 @@ function applyLanguage(){
   if(lang==='en')document.querySelectorAll('[data-i18n]').forEach(el=>{const key=el.dataset.i18n;if(en[key])el.textContent=en[key]});
   if(lang==='en')document.querySelectorAll('[data-i18n-placeholder]').forEach(el=>{const key=el.dataset.i18nPlaceholder;if(key==='searchPlaceholder')el.placeholder=en.searchPlaceholder});
 }
+
+function goTo(id,jump){
+  openModule(id);
+  if(jump)setTimeout(()=>[...document.querySelectorAll('#settingsModule h2')].find(h=>h.textContent===jump)?.closest('.card').scrollIntoView(),350);
+}
+
+Object.assign(MENU_ICONS,{home:'M3 10l9-7 9 7v11H3z',list:'M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01',plus:'M12 5v14M5 12h14'});
+const DRAWER=[
+  ['Main',[['home','Dashboard','home'],['history','Transaction History','list'],['add','Add Transaction','plus']]],
+  ['Finance',[['budgets','Budgets','chart'],['templates','Quick Templates','repeat'],['salary','Salary Planning','wallet'],['deductions','Salary Deductions','card'],['accounts','Accounts','wallet'],['debt','Debt Management','card'],['recurring','Recurring Expenses','repeat'],['savings','Savings','shield'],['subscriptions','Subscriptions','repeat'],['bnpl','BNPL','card']]],
+  ['Planning & Analytics',[['calendar','Calendar','cal'],['safe','Financial Safety','shield'],['networth','Net Worth','chart'],['reports','Reports','chart']]],
+  ['System',[['settings','Backup & Restore','shield','Data & Backup'],['settings','Settings','gear'],['settings','About MyBelanja','user','About MyBelanja']]]
+];
+$('drawerNav').innerHTML=DRAWER.map(([name,items],i)=>`<section><button type="button" class="d-group" aria-expanded="${i===0}">${esc(name)}</button><div class="d-items"><div>${items.map(([id,title,icon,jump])=>`<button type="button" class="d-item" data-route="${id}" data-jump="${jump||''}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${MENU_ICONS[icon]}"/></svg>${esc(title)}</button>`).join('')}</div></div></section>`).join('');
+function setGroup(btn,open){btn.setAttribute('aria-expanded',open);btn.nextElementSibling.inert=!open}
+function setDrawer(open){
+  if(open){
+    $('drawerAvatar').innerHTML=$('avatar').innerHTML;$('drawerName').textContent=$('profileName').textContent;
+    let marked=false;
+    document.querySelectorAll('.d-item').forEach(b=>{
+      const on=!marked&&b.dataset.route===currentRoute&&!b.dataset.jump;
+      if(on){marked=true;b.setAttribute('aria-current','page');setGroup(b.closest('section').firstElementChild,true)}else b.removeAttribute('aria-current');
+    });
+  }
+  document.body.classList.toggle('drawer-open',open);
+  $('drawer').inert=!open;$('app').inert=open;$('menuBtn').setAttribute('aria-expanded',open);
+  (open?$('drawerClose'):$('menuBtn')).focus({preventScroll:true});
+}
+document.querySelectorAll('.d-group').forEach(b=>{setGroup(b,b.getAttribute('aria-expanded')==='true');b.onclick=()=>setGroup(b,b.getAttribute('aria-expanded')!=='true')});
+document.querySelectorAll('.d-item').forEach(b=>b.onclick=()=>{setDrawer(false);goTo(b.dataset.route,b.dataset.jump)});
+$('menuBtn').onclick=()=>setDrawer(true);
+$('drawerClose').onclick=$('scrim').onclick=()=>setDrawer(false);
+$('drawerEdit').onclick=()=>{setDrawer(false);goTo('settings','Profile')};
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&document.body.classList.contains('drawer-open'))setDrawer(false)});
+let swipeStart=null;
+document.addEventListener('touchstart',e=>{const t=e.touches[0];swipeStart=e.touches.length===1?{x:t.clientX,y:t.clientY}:null},{passive:true});
+document.addEventListener('touchend',e=>{
+  if(!swipeStart)return;
+  const t=e.changedTouches[0],dx=t.clientX-swipeStart.x,dy=t.clientY-swipeStart.y,x=swipeStart.x;swipeStart=null;
+  if(Math.abs(dx)<60||Math.abs(dx)<Math.abs(dy)*1.8)return;
+  const open=document.body.classList.contains('drawer-open');
+  if(open&&dx<0)setDrawer(false);
+  else if(!open&&dx>0&&x<=32&&$('modal').classList.contains('hidden')&&!document.querySelector('dialog[open]')&&!$('splash'))setDrawer(true);
+},{passive:true});
+$('scrim').addEventListener('touchmove',e=>e.preventDefault(),{passive:false});
 
 async function start(){
   setSkeleton('recent',2);setSkeleton('cashflowChart',2);setSkeleton('list',3);

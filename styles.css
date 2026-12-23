@@ -602,3 +602,32 @@ main .grid.two:not(#accountFields){margin-bottom:13px}
 .chart-card .cardhead{flex-wrap:wrap}
 .chart-legend{white-space:nowrap}
 .text-btn{color:#f0d99c}
+
+/* Side drawer */
+.topbar #menuBtn{flex:0 0 40px;width:40px;height:40px;margin-right:10px}
+.topbar .profile-chip{margin-right:auto}
+body.drawer-open{overflow:hidden}
+.scrim{position:fixed;z-index:40;inset:0;background:rgba(3,8,18,.6);opacity:0;visibility:hidden;transition:opacity .25s,visibility .25s}
+.drawer{position:fixed;z-index:41;top:0;bottom:0;left:0;width:min(320px,85vw);overflow-y:auto;overscroll-behavior:contain;padding:calc(14px + env(safe-area-inset-top)) 14px calc(20px + env(safe-area-inset-bottom)) calc(14px + env(safe-area-inset-left));border-radius:0 28px 28px 0;border-right:1px solid rgba(235,224,196,.22);background:linear-gradient(160deg,#172640,#0b1425 55%);box-shadow:18px 0 48px rgba(0,0,0,.45);transform:translateX(-105%);visibility:hidden;transition:transform .3s cubic-bezier(.2,.8,.2,1),visibility .3s}
+.drawer-open .scrim{opacity:1;visibility:visible}
+.drawer-open .drawer{transform:none;visibility:visible}
+.d-brand,.d-profile{display:flex;align-items:center;gap:10px}
+.d-brand strong{margin-right:auto;color:#d9bd78;letter-spacing:2px}
+.d-logo{display:grid;place-items:center;width:36px;height:40px;border:2px solid #d9bd78;border-radius:12px 12px 18px 18px;color:#d9bd78;font-size:11px;line-height:1}
+.d-profile{margin:14px 0;padding:12px;border:1px solid rgba(225,234,247,.14);border-radius:20px;background:rgba(255,255,255,.06)}
+.d-profile .grow{min-width:0;overflow-wrap:anywhere}
+.d-profile strong{display:block}
+.d-profile small{color:#aeb9c9;font-size:11px}
+.drawer .d-group,.drawer .d-item{display:flex;align-items:center;gap:12px;width:100%;min-height:44px;padding:0 12px;border:0;border-radius:14px!important;background:transparent!important;color:#e8edf5;text-align:left;font-weight:600}
+.drawer .d-group{justify-content:space-between;color:#aeb9c9;font-size:12px}
+.d-group::after{content:"⌄";transition:transform .25s}
+.d-group[aria-expanded=false]::after{transform:rotate(-90deg)}
+.d-items{display:grid;grid-template-rows:1fr;transition:grid-template-rows .25s}
+.d-items>div{overflow:hidden;min-height:0}
+.d-group[aria-expanded=false]+.d-items{grid-template-rows:0fr}
+.drawer .d-item:active{transform:scale(.97);background:rgba(255,255,255,.08)!important}
+.drawer .d-item[aria-current]{background:rgba(217,189,120,.16)!important;color:#f0d99c}
+.d-item svg{width:20px;height:20px;flex:0 0 20px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.drawer .d-item{color:#e8edf5!important}
+.drawer .d-group{color:#aeb9c9!important}
+.drawer .d-item[aria-current]{color:#f0d99c!important;box-shadow:inset 3px 0 0 #d9bd78}
