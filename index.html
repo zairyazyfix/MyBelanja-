@@ -141,9 +141,12 @@
 
   <div id="scrim" class="scrim"></div>
   <aside id="drawer" class="drawer" role="dialog" aria-modal="true" aria-label="Menu" inert>
-    <div class="d-brand"><span class="d-logo" aria-hidden="true">♛<b>MJ</b></span><strong>MYBELANJA</strong><button id="drawerClose" type="button" class="icon-btn" aria-label="Close menu">×</button></div>
-    <div class="d-profile"><span id="drawerAvatar" class="avatar"></span><span class="grow"><strong id="drawerName"></strong><small>Personal Finance Manager</small></span><button id="drawerEdit" type="button" class="text-btn">Edit</button></div>
+    <div class="d-head">
+      <button id="drawerEdit" type="button" class="d-profile"><span id="drawerAvatar" class="avatar" aria-hidden="true"></span><span class="grow"><strong id="drawerName"></strong><small id="drawerEditLabel"></small></span><span aria-hidden="true">›</span></button>
+      <button id="drawerClose" type="button" class="icon-btn" aria-label="Close menu">×</button>
+    </div>
     <nav id="drawerNav" aria-label="All functions"></nav>
+    <footer class="d-foot"><strong>GOBROKE STUDIO</strong><span>BUILDING IDEAS. SPENDING WISELY.</span><span id="drawerVersion">MyBelanja</span></footer>
   </aside>
   <div id="modal" class="modal hidden" role="dialog" aria-modal="true">
     <div class="sheet"><div class="sheet-head"><h2 id="modalTitle"></h2><button id="modalClose" type="button" class="icon-btn">×</button></div><div id="modalBody"></div></div>

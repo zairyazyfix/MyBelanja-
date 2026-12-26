@@ -368,9 +368,10 @@ function clearPendingDeleteQueue(){
   deleteTimers.clear();localStorage.removeItem(DELETE_QUEUE_KEY);
 }
 
-let currentRoute='home';
-function show(tab){
-  currentRoute=tab;
+let currentRoute='home',currentJump='';
+function show(tab,jump='',record=true){
+  if(record&&(tab!==currentRoute||jump!==currentJump))history.pushState({tab,jump},'');
+  currentRoute=tab;currentJump=jump;
   haptic('selection');
   document.querySelectorAll('main > section').forEach(s=>s.classList.add('hidden'));
   $(tab)?.classList.remove('hidden');
@@ -398,6 +399,11 @@ function show(tab){
 function openModule(id){show(id)}
 
 document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>show(b.dataset.tab));
+window.addEventListener('popstate',e=>{
+  if(document.body.classList.contains('drawer-open'))setDrawer(false);
+  $('modal').classList.add('hidden');
+  const {tab='home',jump=''}=e.state||{};show(tab,jump,false);scrollToCard(jump);
+});
 document.querySelectorAll('[data-nav]').forEach(b=>b.onclick=()=>show(b.dataset.nav));
 $('globalAdd').onclick=()=>show('add');$('profileChip').onclick=()=>show('settings');
 $('type').onchange=fillCategories;$('search').oninput=()=>renderHistory();$('filter').onchange=()=>renderHistory();$('monthFilter').onchange=()=>renderHistory();
@@ -707,7 +713,8 @@ function renderSettings(){
   <div class="card"><h2>Data & Backup</h2><p class="muted">All financial records, profile information and receipt images are stored locally on this device.</p><div class="actions"><button id="exportBackup" class="btn-small">Export backup</button><button id="importBackup" class="btn-light btn-small">Restore backup</button><input id="backupFile" type="file" accept="application/json,.json" class="hidden"></div><p class="notice" style="margin-top:12px">Restore validates the file, downloads a safety backup of current data, and requires confirmation before replacement.</p></div>
   <div class="card"><h2>Notifications</h2><label><input id="notifBudget" type="checkbox" ${collections.notificationPrefs.budget?'checked':''}> Budget and safe-to-spend alerts</label><label><input id="notifDebt" type="checkbox" ${collections.notificationPrefs.debt?'checked':''}> Debt and BNPL reminders</label><label><input id="notifPayday" type="checkbox" ${collections.notificationPrefs.payday?'checked':''}> Payday reminders</label><button id="notifSave" class="btn-small" style="margin-top:10px">Save preferences</button></div>
   <div class="card"><h2>About MyBelanja</h2><p><strong>MyBelanja</strong><br><small>Designed and developed by GOBROKE STUDIO.</small></p><p class="muted">BUILDING IDEAS. SPENDING WISELY.</p></div>`;
-  $('profilePicture').onchange=async e=>{const f=e.target.files[0];if(!f)return;collections.profile.picture=f;await saveCollection('profile');$('settingsAvatar').innerHTML='<img src="'+URL.createObjectURL(f)+'" alt="Profile" style="width:42px;height:42px;border-radius:50%;object-fit:cover">';
+  if(collections.profile.picture instanceof Blob)$('settingsAvatar').innerHTML=$('avatar').innerHTML;
+  $('profilePicture').onchange=async e=>{const f=e.target.files[0];if(!f)return;collections.profile.picture=f;await saveCollection('profile');applyProfile();$('settingsAvatar').innerHTML='<img src="'+URL.createObjectURL(f)+'" alt="Profile" style="width:42px;height:42px;border-radius:50%;object-fit:cover">';
   };
   $('profileSave').onclick=async()=>{collections.profile.name=$('profileNameInput').value.trim()||'MyBelanja';await saveCollection('profile');applyProfile();toast('Profile saved')};
   $('profileRemove').onclick=async()=>{collections.profile.picture=null;$('profilePicture').value='';await saveCollection('profile');applyProfile();renderSettings();toast('Profile picture removed')};
@@ -813,35 +820,44 @@ function applyLanguage(){
   if(lang==='en')document.querySelectorAll('[data-i18n-placeholder]').forEach(el=>{const key=el.dataset.i18nPlaceholder;if(key==='searchPlaceholder')el.placeholder=en.searchPlaceholder});
 }
 
-function goTo(id,jump){
-  openModule(id);
+function scrollToCard(jump){
   if(jump)setTimeout(()=>[...document.querySelectorAll('#settingsModule h2')].find(h=>h.textContent===jump)?.closest('.card').scrollIntoView(),350);
 }
+function goTo(id,jump=''){show(id,jump);scrollToCard(jump)}
 
 Object.assign(MENU_ICONS,{home:'M3 10l9-7 9 7v11H3z',list:'M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01',plus:'M12 5v14M5 12h14'});
 const DRAWER=[
-  ['Main',[['home','Dashboard','home'],['history','Transaction History','list'],['add','Add Transaction','plus']]],
-  ['Finance',[['budgets','Budgets','chart'],['templates','Quick Templates','repeat'],['salary','Salary Planning','wallet'],['deductions','Salary Deductions','card'],['accounts','Accounts','wallet'],['debt','Debt Management','card'],['recurring','Recurring Expenses','repeat'],['savings','Savings','shield'],['subscriptions','Subscriptions','repeat'],['bnpl','BNPL','card']]],
-  ['Planning & Analytics',[['calendar','Calendar','cal'],['safe','Financial Safety','shield'],['networth','Net Worth','chart'],['reports','Reports','chart']]],
-  ['System',[['settings','Backup & Restore','shield','Data & Backup'],['settings','Settings','gear'],['settings','About MyBelanja','user','About MyBelanja']]]
+  ['Main','Utama',[['home','Dashboard','Papan Pemuka','home'],['history','Transactions','Transaksi','list'],['budgets','Budget','Bajet','chart'],['templates','Quick Add Templates','Templat Pantas','repeat']]],
+  ['Income & Expenses','Pendapatan & Perbelanjaan',[['salary','Salary & Payday Planner','Perancang Gaji','wallet'],['deductions','Salary Deduction Tracker','Potongan Gaji','card'],['recurring','Recurring Expenses','Perbelanjaan Berulang','repeat']]],
+  ['Financial Planning','Perancangan Kewangan',[['savings','Savings Goals','Matlamat Simpanan','shield'],['bnpl','BNPL Tracker','Penjejak BNPL','card'],['subscriptions','Subscription Tracker','Penjejak Langganan','repeat'],['calendar','Financial Calendar','Kalendar Kewangan','cal'],['accounts','Accounts & Wallets','Akaun & Dompet','wallet'],['debt','Debt & Commitments','Hutang & Komitmen','card'],['safe','Safe-to-Spend','Selamat Dibelanjakan','shield'],['networth','Net Worth','Nilai Bersih','chart']]],
+  ['Insights','Analisis',[['reports','Analytics & Reports','Analitik & Laporan','chart']]],
+  ['App','Aplikasi',[['settings','Settings','Tetapan','gear'],['settings','Backup & Restore','Sandaran & Pemulihan','shield','Data & Backup'],['settings','About MyBelanja','Tentang MyBelanja','user','About MyBelanja']]]
 ];
-$('drawerNav').innerHTML=DRAWER.map(([name,items],i)=>`<section><button type="button" class="d-group" aria-expanded="${i===0}">${esc(name)}</button><div class="d-items"><div>${items.map(([id,title,icon,jump])=>`<button type="button" class="d-item" data-route="${id}" data-jump="${jump||''}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${MENU_ICONS[icon]}"/></svg>${esc(title)}</button>`).join('')}</div></div></section>`).join('');
-function setGroup(btn,open){btn.setAttribute('aria-expanded',open);btn.nextElementSibling.inert=!open}
+let appVersion='';
+function renderDrawer(){
+  const en=lang==='en';
+  $('drawerNav').innerHTML=DRAWER.map(([enName,msName,items])=>`<section><h2 class="d-group">${esc(en?enName:msName)}</h2>${items.map(([id,enTitle,msTitle,icon,jump])=>`<button type="button" class="d-item" data-route="${id}" data-jump="${esc(jump||'')}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${MENU_ICONS[icon]}"/></svg>${esc(en?enTitle:msTitle)}</button>`).join('')}</section>`).join('');
+  $('drawerNav').querySelectorAll('.d-item').forEach(x=>x.onclick=()=>{setDrawer(false);goTo(x.dataset.route,x.dataset.jump)});
+  $('drawerEditLabel').textContent=en?'Edit Profile':'Edit Profil';
+  $('drawerClose').setAttribute('aria-label',en?'Close menu':'Tutup menu');
+}
+async function loadVersion(){
+  try{appVersion=(await (await fetch('./manifest.webmanifest')).json()).version||''}catch{appVersion=''}
+  $('drawerVersion').textContent='MyBelanja'+(appVersion?' • '+(lang==='en'?'Version ':'Versi ')+appVersion:'');
+}
 function setDrawer(open){
   if(open){
-    $('drawerAvatar').innerHTML=$('avatar').innerHTML;$('drawerName').textContent=$('profileName').textContent;
-    let marked=false;
+    const picture=collections.profile?.picture instanceof Blob;
+    $('drawerAvatar').innerHTML=picture?$('avatar').innerHTML:`<svg viewBox="0 0 24 24"><path d="${MENU_ICONS.user}"/></svg>`;
+    $('drawerName').textContent=$('profileName').textContent;
     document.querySelectorAll('.d-item').forEach(b=>{
-      const on=!marked&&b.dataset.route===currentRoute&&!b.dataset.jump;
-      if(on){marked=true;b.setAttribute('aria-current','page');setGroup(b.closest('section').firstElementChild,true)}else b.removeAttribute('aria-current');
+      if(b.dataset.route===currentRoute&&b.dataset.jump===currentJump)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');
     });
   }
   document.body.classList.toggle('drawer-open',open);
   $('drawer').inert=!open;$('app').inert=open;$('menuBtn').setAttribute('aria-expanded',open);
   (open?$('drawerClose'):$('menuBtn')).focus({preventScroll:true});
 }
-document.querySelectorAll('.d-group').forEach(b=>{setGroup(b,b.getAttribute('aria-expanded')==='true');b.onclick=()=>setGroup(b,b.getAttribute('aria-expanded')!=='true')});
-document.querySelectorAll('.d-item').forEach(b=>b.onclick=()=>{setDrawer(false);goTo(b.dataset.route,b.dataset.jump)});
 $('menuBtn').onclick=()=>setDrawer(true);
 $('drawerClose').onclick=$('scrim').onclick=()=>setDrawer(false);
 $('drawerEdit').onclick=()=>{setDrawer(false);goTo('settings','Profile')};
@@ -863,7 +879,8 @@ async function start(){
   await openDB();await loadCollections();await recoverPendingDeletes();
   applyTheme();
   $('date').value=today();$('monthFilter').value=monthNow();
-  fillCategories();applyProfile();applyLanguage();
+  fillCategories();applyProfile();applyLanguage();renderDrawer();loadVersion();
+  history.replaceState({tab:'home',jump:''},'');
   await render();
   $('splash').classList.add('done');$('app').setAttribute('aria-hidden','false');
   setTimeout(()=>{$('splash').remove();showPendingDeleteUndo()},600);

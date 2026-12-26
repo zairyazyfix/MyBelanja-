@@ -1,6 +1,7 @@
 {
   "name": "MyBelanja - Personal Finance",
   "short_name": "MyBelanja",
+  "version": "1.0.0",
   "start_url": "./",
   "display": "standalone",
   "background_color": "#101827",
