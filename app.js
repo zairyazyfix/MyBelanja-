@@ -405,7 +405,11 @@ window.addEventListener('popstate',e=>{
   const {tab='home',jump=''}=e.state||{};show(tab,jump,false);scrollToCard(jump);
 });
 document.querySelectorAll('[data-nav]').forEach(b=>b.onclick=()=>show(b.dataset.nav));
-$('globalAdd').onclick=()=>show('add');$('profileChip').onclick=()=>show('settings');
+$('globalAdd').onclick=()=>show('add');
+$('langBtn').onclick=async()=>{
+  if(currentRoute==='add'&&($('title').value||$('amount').value||receiptBlob)&&!await askConfirm(lang==='en'?'Changing language clears this unsaved form. Continue?':'Menukar bahasa akan mengosongkan borang yang belum disimpan. Teruskan?'))return;
+  setLanguage(lang==='en'?'ms':'en');
+};
 $('type').onchange=fillCategories;$('search').oninput=()=>renderHistory();$('filter').onchange=()=>renderHistory();$('monthFilter').onchange=()=>renderHistory();
 $('cancelEdit').onclick=()=>resetForm();
 $('receipt').onchange=e=>{const f=e.target.files[0];receiptBlob=f||null;if(f){$('receiptPreview').src=URL.createObjectURL(f);$('receiptPreview').classList.remove('hidden')}else $('receiptPreview').classList.add('hidden')};
@@ -732,7 +736,8 @@ function applyProfile(){
   const name=collections.profile?.name||'MyBelanja';$('profileName').textContent=name;const av=$('avatar');
   av.innerHTML='';
   if(collections.profile?.picture instanceof Blob){const img=document.createElement('img');img.src=URL.createObjectURL(collections.profile.picture);img.alt='Profile';img.style.cssText='width:42px;height:42px;border-radius:50%;object-fit:cover';av.appendChild(img)}else av.textContent=initials(name);
-  $('greeting').textContent=new Date().getHours()<12?'Good morning':new Date().getHours()<18?'Good afternoon':'Good evening';
+  const hour=new Date().getHours(),period=hour<12?0:hour<18?1:2;
+  $('greeting').textContent=(lang==='en'?['Good morning','Good afternoon','Good evening']:['Selamat pagi','Selamat petang','Selamat malam'])[period];
 }
 function applyTheme(){
   const dark=appearance==='dark'||(appearance==='system'&&window.matchMedia?.('(prefers-color-scheme: dark)').matches);
@@ -814,10 +819,17 @@ function setLanguage(next){
 const en={
   totalBalance:'Total Balance',monthlyIncome:'Monthly Income',monthlyExpenses:'Monthly Expenses',budgetProgress:'Monthly Budget',manage:'Manage',quickAdd:'Quick Add',recentTransactions:'Recent Transactions',viewAll:'View all',safeToSpend:'Safe-to-Spend',netWorth:'Net Worth',upcoming:'Upcoming Payments',insights:'Financial Insights',savings:'Savings Overview',addTransaction:'Add Transaction',transactionType:'Transaction type',expense:'Expense',income:'Income',transfer:'Transfer',transactionName:'Transaction name',amount:'Amount (RM)',date:'Date',category:'Category',account:'Account',toAccount:'To account',receipt:'Receipt image (optional)',ocrManual:'Manual OCR / enter details',saveTransaction:'Save transaction',cancel:'Cancel',transactionHistory:'Transaction History',searchPlaceholder:'Search transactions or categories',all:'All',financeTools:'Finance Tools',home:'Home',history:'History',plan:'Plan',more:'More',calendar:'Calendar'
 };
+const ms={
+  totalBalance:'Jumlah Baki',monthlyIncome:'Pendapatan Bulanan',monthlyExpenses:'Perbelanjaan Bulanan',cashflow:'Aliran Tunai',sixMonthView:'Pendapatan lawan perbelanjaan · 6 bulan lepas',income:'Pendapatan',expense:'Perbelanjaan',monthNet:'Bersih bulan ini',budgetProgress:'Bajet Bulanan',remainingBudget:'Baki bajet',manage:'Urus',quickAdd:'Tambah Pantas',recentTransactions:'Transaksi Terkini',monthActivity:'Aktiviti anda bulan ini',viewAll:'Lihat semua',safeToSpend:'Selamat Dibelanjakan',netWorth:'Nilai Bersih',upcoming:'Bayaran Akan Datang',calendar:'Kalendar',insights:'Analisis Kewangan',savings:'Ringkasan Simpanan',addTransaction:'Tambah Transaksi',transactionType:'Jenis transaksi',transfer:'Pindahan',transactionName:'Nama transaksi',amount:'Jumlah (RM)',date:'Tarikh',category:'Kategori',account:'Akaun',toAccount:'Ke akaun',receipt:'Gambar resit (pilihan)',ocrManual:'OCR manual / isi butiran',saveTransaction:'Simpan transaksi',cancel:'Batal',transactionHistory:'Sejarah Transaksi',searchPlaceholder:'Cari transaksi atau kategori',all:'Semua',home:'Utama',history:'Sejarah',plan:'Rancang',more:'Lagi'
+};
 function applyLanguage(){
-  document.documentElement.lang=lang==='en'?'en':'ms';
-  if(lang==='en')document.querySelectorAll('[data-i18n]').forEach(el=>{const key=el.dataset.i18n;if(en[key])el.textContent=en[key]});
-  if(lang==='en')document.querySelectorAll('[data-i18n-placeholder]').forEach(el=>{const key=el.dataset.i18nPlaceholder;if(key==='searchPlaceholder')el.placeholder=en.searchPlaceholder});
+  const isEn=lang==='en',words=isEn?en:ms;
+  document.documentElement.lang=isEn?'en':'ms';
+  document.querySelectorAll('[data-i18n]').forEach(el=>{const word=words[el.dataset.i18n];if(word)el.textContent=word});
+  document.querySelectorAll('[data-i18n-placeholder]').forEach(el=>{const word=words[el.dataset.i18nPlaceholder];if(word)el.placeholder=word});
+  $('langBtn').textContent=isEn?'EN':'BM';
+  $('langBtn').setAttribute('aria-label',isEn?'Tukar ke Bahasa Melayu':'Switch to English');
+  $('profileChip').setAttribute('aria-label',isEn?'Open menu':'Buka menu');
 }
 
 function scrollToCard(jump){
@@ -855,10 +867,10 @@ function setDrawer(open){
     });
   }
   document.body.classList.toggle('drawer-open',open);
-  $('drawer').inert=!open;$('app').inert=open;$('menuBtn').setAttribute('aria-expanded',open);
-  (open?$('drawerClose'):$('menuBtn')).focus({preventScroll:true});
+  $('drawer').inert=!open;$('app').inert=open;$('profileChip').setAttribute('aria-expanded',open);
+  (open?$('drawerClose'):$('profileChip')).focus({preventScroll:true});
 }
-$('menuBtn').onclick=()=>setDrawer(true);
+$('profileChip').onclick=()=>setDrawer(true);
 $('drawerClose').onclick=$('scrim').onclick=()=>setDrawer(false);
 $('drawerEdit').onclick=()=>{setDrawer(false);goTo('settings','Profile')};
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&document.body.classList.contains('drawer-open'))setDrawer(false)});
@@ -880,7 +892,9 @@ async function start(){
   applyTheme();
   $('date').value=today();$('monthFilter').value=monthNow();
   fillCategories();applyProfile();applyLanguage();renderDrawer();loadVersion();
-  history.replaceState({tab:'home',jump:''},'');
+  const {tab='home',jump=''}=history.state||{};
+  history.replaceState({tab,jump},'');
+  if(tab!=='home'){show(tab,jump,false);scrollToCard(jump)}
   await render();
   $('splash').classList.add('done');$('app').setAttribute('aria-hidden','false');
   setTimeout(()=>{$('splash').remove();showPendingDeleteUndo()},600);
