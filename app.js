@@ -51,7 +51,7 @@ function haptic(kind='selection'){
   const duration=kind==='warning'?28:kind==='success'?16:8;
   try{navigator.vibrate(duration)}catch{}
 }
-function toast(message,{action,label='Undo',duration=2400,tone=''}={}){
+function toast(message,{action,label='Undo',duration=2400,tone=''}={}){message=tr(message);
   const el=$('toast');el.replaceChildren();
   const text=document.createElement('span');text.className='toast-message';text.textContent=message;el.appendChild(text);
   if(action){
@@ -405,11 +405,8 @@ window.addEventListener('popstate',e=>{
   const {tab='home',jump=''}=e.state||{};show(tab,jump,false);scrollToCard(jump);
 });
 document.querySelectorAll('[data-nav]').forEach(b=>b.onclick=()=>show(b.dataset.nav));
-$('globalAdd').onclick=()=>show('add');
-$('langBtn').onclick=async()=>{
-  if(currentRoute==='add'&&($('title').value||$('amount').value||receiptBlob)&&!await askConfirm(lang==='en'?'Changing language clears this unsaved form. Continue?':'Menukar bahasa akan mengosongkan borang yang belum disimpan. Teruskan?'))return;
-  setLanguage(lang==='en'?'ms':'en');
-};
+
+document.querySelectorAll('[data-lang]').forEach(b=>b.onclick=()=>setLanguage(b.dataset.lang));
 $('type').onchange=fillCategories;$('search').oninput=()=>renderHistory();$('filter').onchange=()=>renderHistory();$('monthFilter').onchange=()=>renderHistory();
 $('cancelEdit').onclick=()=>resetForm();
 $('receipt').onchange=e=>{const f=e.target.files[0];receiptBlob=f||null;if(f){$('receiptPreview').src=URL.createObjectURL(f);$('receiptPreview').classList.remove('hidden')}else $('receiptPreview').classList.add('hidden')};
@@ -434,6 +431,7 @@ $('modalClose').onclick=()=>$('modal').classList.add('hidden');$('modal').onclic
 
 const MENU_ICONS={wallet:'M3 7h18v13H3zM3 7l13-4v4M17 13h.01',cal:'M3 5h18v16H3zM3 10h18M8 3v4M16 3v4',repeat:'M17 2l4 4-4 4M3 11V9a3 3 0 0 1 3-3h15M7 22l-4-4 4-4M21 13v2a3 3 0 0 1-3 3H3',card:'M2 5h20v14H2zM2 10h20',chart:'M4 20V10M12 20V4M20 20v-7',shield:'M12 3l8 3v6c0 5-4 8-8 9-4-1-8-4-8-9V6z',user:'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8M4 21c1-5 15-5 16 0',gear:'M4 7h10M18 7h2M4 17h2M10 17h10M14 5v4M6 15v4'};
 function askConfirm(message){
+  message=tr(message);
   return new Promise(done=>{
     const d=document.createElement('dialog'),en=lang==='en';d.className='confirm';
     d.innerHTML=`<p></p><form method="dialog" class="actions"><button class="btn-light" value="no">${en?'Cancel':'Batal'}</button><button value="yes">${en?'Confirm':'Sahkan'}</button></form>`;
@@ -733,11 +731,9 @@ function logoHtml(photo,name){
   return `<span class="logo-icon" aria-label="${esc(name||'Logo')}">${esc(initials(name||''))}</span>`;
 }
 function applyProfile(){
-  const name=collections.profile?.name||'MyBelanja';$('profileName').textContent=name;const av=$('avatar');
+  const name=collections.profile?.name||'MyBelanja';const av=$('avatar');
   av.innerHTML='';
   if(collections.profile?.picture instanceof Blob){const img=document.createElement('img');img.src=URL.createObjectURL(collections.profile.picture);img.alt='Profile';img.style.cssText='width:42px;height:42px;border-radius:50%;object-fit:cover';av.appendChild(img)}else av.textContent=initials(name);
-  const hour=new Date().getHours(),period=hour<12?0:hour<18?1:2;
-  $('greeting').textContent=(lang==='en'?['Good morning','Good afternoon','Good evening']:['Selamat pagi','Selamat petang','Selamat malam'])[period];
 }
 function applyTheme(){
   const dark=appearance==='dark'||(appearance==='system'&&window.matchMedia?.('(prefers-color-scheme: dark)').matches);
@@ -813,8 +809,15 @@ $('ocrButton').onclick=()=>{openModal('Receipt Details','<p class="notice">Autom
   $('ocrApply').onclick=()=>{$('title').value=$('ocrTitle').value;$('amount').value=$('ocrAmount').value;$('date').value=$('ocrDate').value;$('modal').classList.add('hidden')}
 };
 
-function setLanguage(next){
-  lang=next;localStorage.setItem('myexpenses-language',next);location.reload();
+async function setLanguage(next){
+  if(next===lang)return;
+  lang=next;localStorage.setItem('myexpenses-language',next);
+  const keep=['category','account','toAccount'].map(id=>[id,$(id).value]);
+  applyLanguage();applyProfile();renderDrawer();loadVersion();labelQuickActions();
+  fillCategories();fillAccounts();keep.forEach(([id,v])=>{if(v)$(id).value=v});
+  await render();
+  if(currentRoute!=='home'&&currentRoute!=='add')show(currentRoute,currentJump,false);
+  if(document.body.classList.contains('drawer-open'))markDrawer();
 }
 const en={
   totalBalance:'Total Balance',monthlyIncome:'Monthly Income',monthlyExpenses:'Monthly Expenses',budgetProgress:'Monthly Budget',manage:'Manage',quickAdd:'Quick Add',recentTransactions:'Recent Transactions',viewAll:'View all',safeToSpend:'Safe-to-Spend',netWorth:'Net Worth',upcoming:'Upcoming Payments',insights:'Financial Insights',savings:'Savings Overview',addTransaction:'Add Transaction',transactionType:'Transaction type',expense:'Expense',income:'Income',transfer:'Transfer',transactionName:'Transaction name',amount:'Amount (RM)',date:'Date',category:'Category',account:'Account',toAccount:'To account',receipt:'Receipt image (optional)',ocrManual:'Manual OCR / enter details',saveTransaction:'Save transaction',cancel:'Cancel',transactionHistory:'Transaction History',searchPlaceholder:'Search transactions or categories',all:'All',financeTools:'Finance Tools',home:'Home',history:'History',plan:'Plan',more:'More',calendar:'Calendar'
@@ -823,17 +826,17 @@ const ms={
   totalBalance:'Jumlah Baki',monthlyIncome:'Pendapatan Bulanan',monthlyExpenses:'Perbelanjaan Bulanan',cashflow:'Aliran Tunai',sixMonthView:'Pendapatan lawan perbelanjaan · 6 bulan lepas',income:'Pendapatan',expense:'Perbelanjaan',monthNet:'Bersih bulan ini',budgetProgress:'Bajet Bulanan',remainingBudget:'Baki bajet',manage:'Urus',quickAdd:'Tambah Pantas',recentTransactions:'Transaksi Terkini',monthActivity:'Aktiviti anda bulan ini',viewAll:'Lihat semua',safeToSpend:'Selamat Dibelanjakan',netWorth:'Nilai Bersih',upcoming:'Bayaran Akan Datang',calendar:'Kalendar',insights:'Analisis Kewangan',savings:'Ringkasan Simpanan',addTransaction:'Tambah Transaksi',transactionType:'Jenis transaksi',transfer:'Pindahan',transactionName:'Nama transaksi',amount:'Jumlah (RM)',date:'Tarikh',category:'Kategori',account:'Akaun',toAccount:'Ke akaun',receipt:'Gambar resit (pilihan)',ocrManual:'OCR manual / isi butiran',saveTransaction:'Simpan transaksi',cancel:'Batal',transactionHistory:'Sejarah Transaksi',searchPlaceholder:'Cari transaksi atau kategori',all:'Semua',home:'Utama',history:'Sejarah',plan:'Rancang',more:'Lagi'
 };
 function applyLanguage(){
-  const isEn=lang==='en',words=isEn?en:ms;
-  document.documentElement.lang=isEn?'en':'ms';
-  document.querySelectorAll('[data-i18n]').forEach(el=>{const word=words[el.dataset.i18n];if(word)el.textContent=word});
-  document.querySelectorAll('[data-i18n-placeholder]').forEach(el=>{const word=words[el.dataset.i18nPlaceholder];if(word)el.placeholder=word});
-  $('langBtn').textContent=isEn?'EN':'BM';
-  $('langBtn').setAttribute('aria-label',isEn?'Tukar ke Bahasa Melayu':'Switch to English');
-  $('profileChip').setAttribute('aria-label',isEn?'Open menu':'Buka menu');
+  const isEn=lang==='en';
+  document.documentElement.lang=lang;
+  document.querySelectorAll('[data-i18n]').forEach(el=>{el.dataset.en??=el.textContent;el.textContent=isEn?el.dataset.en:ms[el.dataset.i18n]||el.dataset.en});
+  document.querySelectorAll('[data-i18n-placeholder]').forEach(el=>{el.dataset.enHint??=el.placeholder;el.placeholder=isEn?el.dataset.enHint:ms[el.dataset.i18nPlaceholder]||el.dataset.enHint});
+  document.querySelectorAll('[data-lang]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.lang===lang));
+  $('profileChip').setAttribute('aria-label',isEn?'Open or close menu':'Buka atau tutup menu');
+  translate(document.body);
 }
 
 function scrollToCard(jump){
-  if(jump)setTimeout(()=>[...document.querySelectorAll('#settingsModule h2')].find(h=>h.textContent===jump)?.closest('.card').scrollIntoView(),350);
+  if(jump)setTimeout(()=>[...document.querySelectorAll('#settingsModule h2')].find(h=>(h.firstChild?.en||h.textContent)===jump)?.closest('.card').scrollIntoView(),350);
 }
 function goTo(id,jump=''){show(id,jump);scrollToCard(jump)}
 
@@ -850,28 +853,31 @@ function renderDrawer(){
   const en=lang==='en';
   $('drawerNav').innerHTML=DRAWER.map(([enName,msName,items])=>`<section><h2 class="d-group">${esc(en?enName:msName)}</h2>${items.map(([id,enTitle,msTitle,icon,jump])=>`<button type="button" class="d-item" data-route="${id}" data-jump="${esc(jump||'')}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${MENU_ICONS[icon]}"/></svg>${esc(en?enTitle:msTitle)}</button>`).join('')}</section>`).join('');
   $('drawerNav').querySelectorAll('.d-item').forEach(x=>x.onclick=()=>{setDrawer(false);goTo(x.dataset.route,x.dataset.jump)});
-  $('drawerEditLabel').textContent=en?'Edit Profile':'Edit Profil';
-  $('drawerClose').setAttribute('aria-label',en?'Close menu':'Tutup menu');
+  $('drawerEdit').textContent=en?'Edit Profile':'Edit Profil';
 }
 async function loadVersion(){
   try{appVersion=(await (await fetch('./manifest.webmanifest')).json()).version||''}catch{appVersion=''}
   $('drawerVersion').textContent='MyBelanja'+(appVersion?' • '+(lang==='en'?'Version ':'Versi ')+appVersion:'');
 }
+function markDrawer(){
+  document.querySelectorAll('.d-item').forEach(b=>{
+    if(b.dataset.route===currentRoute&&b.dataset.jump===currentJump)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');
+  });
+}
 function setDrawer(open){
   if(open){
     const picture=collections.profile?.picture instanceof Blob;
     $('drawerAvatar').innerHTML=picture?$('avatar').innerHTML:`<svg viewBox="0 0 24 24"><path d="${MENU_ICONS.user}"/></svg>`;
-    $('drawerName').textContent=$('profileName').textContent;
-    document.querySelectorAll('.d-item').forEach(b=>{
-      if(b.dataset.route===currentRoute&&b.dataset.jump===currentJump)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');
-    });
+    $('drawerName').textContent=collections.profile?.name||'MyBelanja';
+    markDrawer();
+    $('drawer').style.top=$('scrim').style.top=document.querySelector('.topbar').getBoundingClientRect().bottom+'px';
   }
   document.body.classList.toggle('drawer-open',open);
-  $('drawer').inert=!open;$('app').inert=open;$('profileChip').setAttribute('aria-expanded',open);
-  (open?$('drawerClose'):$('profileChip')).focus({preventScroll:true});
+  $('drawer').inert=!open;$('main').inert=open;document.querySelector('.bottom-nav').inert=open;$('profileChip').setAttribute('aria-expanded',open);
+  (open?$('drawerEdit'):$('profileChip')).focus({preventScroll:true});
 }
-$('profileChip').onclick=()=>setDrawer(true);
-$('drawerClose').onclick=$('scrim').onclick=()=>setDrawer(false);
+$('profileChip').onclick=()=>setDrawer(!document.body.classList.contains('drawer-open'));
+$('scrim').onclick=()=>setDrawer(false);
 $('drawerEdit').onclick=()=>{setDrawer(false);goTo('settings','Profile')};
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&document.body.classList.contains('drawer-open'))setDrawer(false)});
 let swipeStart=null;
@@ -882,16 +888,42 @@ document.addEventListener('touchend',e=>{
   if(Math.abs(dx)<60||Math.abs(dx)<Math.abs(dy)*1.8)return;
   const open=document.body.classList.contains('drawer-open');
   if(open&&dx<0)setDrawer(false);
-  else if(!open&&dx>0&&x<=32&&$('modal').classList.contains('hidden')&&!document.querySelector('dialog[open]')&&!$('splash'))setDrawer(true);
 },{passive:true});
 $('scrim').addEventListener('touchmove',e=>e.preventDefault(),{passive:false});
+
+function startEntry(type){
+  if(editingId)resetForm();
+  show('add');$('type').value=type;fillCategories();
+}
+let labelQuickActions=()=>{};
+function setupQuickActions(){
+  let quick;labelQuickActions=()=>{
+  const en=lang==='en',icon=name=>`<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${MENU_ICONS[name]}"/></svg>`;
+  const item=(id,label,subtitle,name,onSelect)=>({id,label,subtitle,icon:icon(name),onSelect});
+  const props={
+    title:en?'Quick actions':'Tindakan Pantas',closeLabel:en?'Close':'Tutup',
+    onOpenChange:open=>quick.update({open}),
+    items:[
+      item('expense',en?'Add expense':'Tambah perbelanjaan',en?'Record money spent':'Rekod wang dibelanjakan','card',()=>startEntry('out')),
+      item('income',en?'Add income':'Tambah pendapatan',en?'Record money received':'Rekod wang diterima','wallet',()=>startEntry('in')),
+      item('transfer',en?'Transfer':'Pindahan',en?'Move between accounts':'Antara akaun','repeat',()=>startEntry('transfer')),
+      item('receipt',en?'Add receipt':'Tambah resit',en?'Attach a photo':'Lampirkan gambar','plus',()=>{startEntry('out');$('receipt').click()}),
+      item('templates',en?'Quick templates':'Templat pantas',en?'Reuse a saved entry':'Guna entri tersimpan','list',()=>show('templates'))
+    ]
+  };
+  if(quick)quick.update(props);else quick=createLiftDrawer(props);
+  const add=document.querySelector('.nav-add');
+  add.setAttribute('aria-label',props.title);add.onclick=()=>quick.update({open:true});
+  };
+  labelQuickActions();
+}
 
 async function start(){
   setSkeleton('recent',2);setSkeleton('cashflowChart',2);setSkeleton('list',3);
   await openDB();await loadCollections();await recoverPendingDeletes();
   applyTheme();
   $('date').value=today();$('monthFilter').value=monthNow();
-  fillCategories();applyProfile();applyLanguage();renderDrawer();loadVersion();
+  fillCategories();applyProfile();applyLanguage();watchLanguage();renderDrawer();loadVersion();setupQuickActions();
   const {tab='home',jump=''}=history.state||{};
   history.replaceState({tab,jump},'');
   if(tab!=='home'){show(tab,jump,false);scrollToCard(jump)}
