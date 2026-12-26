@@ -22,9 +22,11 @@
 
   <div id="app" class="app" aria-hidden="true">
     <header class="topbar">
-      <button class="profile-toggle" id="profileChip" type="button" aria-label="Open menu" aria-expanded="false" aria-controls="drawer"><span id="avatar" class="avatar">MB</span></button>
-      <span class="top-word">MYBELANJA</span>
-      <div class="lang-switch" role="group" aria-label="Language / Bahasa"><button type="button" data-lang="ms">BM</button><i aria-hidden="true">|</i><button type="button" data-lang="en">EN</button></div>
+      <button class="profile-chip" id="profileChip" type="button" aria-label="Open menu" aria-expanded="false" aria-controls="drawer">
+        <span id="avatar" class="avatar">MB</span>
+        <span class="sr-only"><span id="greeting">Good day</span><span id="profileName">MyBelanja</span></span>
+      </button>
+      <button id="langBtn" type="button" class="icon-btn lang-btn" aria-label="Switch language"><span class="lang-glyph" aria-hidden="true">文A</span><span id="langLabel">BM</span></button>
     </header>
 
     <main id="main">
@@ -137,10 +139,9 @@
   </div>
 
   <div id="scrim" class="scrim"></div>
-  <aside id="drawer" class="drawer" aria-label="Menu" inert>
+  <aside id="drawer" class="drawer" role="dialog" aria-modal="true" aria-label="Menu" inert>
     <div class="d-head">
-      <div class="d-profile"><span id="drawerAvatar" class="avatar" aria-hidden="true"></span><span class="grow"><strong id="drawerName"></strong><button id="drawerEdit" type="button" class="d-edit"></button></span></div>
-      
+      <button id="drawerEdit" type="button" class="d-profile"><span id="drawerAvatar" class="avatar" aria-hidden="true"></span><span class="grow"><strong id="drawerName"></strong><small id="drawerEditLabel"></small></span><span aria-hidden="true">›</span></button>
     </div>
     <nav id="drawerNav" aria-label="All functions"></nav>
     <footer class="d-foot"><strong>GOBROKE STUDIO</strong><span>BUILDING IDEAS. SPENDING WISELY.</span><span id="drawerVersion">MyBelanja</span></footer>
@@ -149,8 +150,6 @@
     <div class="sheet"><div class="sheet-head"><h2 id="modalTitle"></h2><button id="modalClose" type="button" class="icon-btn">×</button></div><div id="modalBody"></div></div>
   </div>
   <div id="toast" class="toast" role="status"></div>
-  <script src="./lift-drawer.js"></script>
-  <script src="./i18n.js"></script>
   <script src="./app.js"></script>
 </body>
 </html>
