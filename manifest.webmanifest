@@ -4,8 +4,8 @@
   "version": "1.0.0",
   "start_url": "./",
   "display": "standalone",
-  "background_color": "#101827",
-  "theme_color": "#101827",
+  "background_color": "#F3F1EC",
+  "theme_color": "#F3F1EC",
   "icons": [
     {
       "src": "icon-192.png",
