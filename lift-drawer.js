@@ -39,7 +39,7 @@ function createLiftDrawer(initial){
     // two half steps keep the springs stable on slow frames
     for(let n=0;n<2;n++){
       busy=step(main,now,dt/2,320,28)|step(fade,now,dt/2,300,35)|(drag?.active?0:step(pull,now,dt/2,420,32));
-      els.forEach(e=>busy|=step(e.s,now,dt/2,380,24));
+      els.forEach(e=>busy|=step(e.s,now,dt/2,300,30));
     }
     paint();
     raf=busy?requestAnimationFrame(tick):0;
