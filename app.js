@@ -635,7 +635,7 @@ async function renderReports(){
 
 function renderSettings(){
   $('settingsModule').innerHTML=`<div class="card"><h2>Profile</h2><div class="row"><span id="settingsAvatar" class="avatar">${esc(initials(collections.profile.name))}</span><div class="grow"><label>Display name</label><input id="profileNameInput" value="${esc(collections.profile.name||'MyBelanja')}"></div></div><label>Profile picture</label><input id="profilePicture" type="file" accept="image/*"><div class="actions"><button id="profileSave" class="btn-small">Save profile</button><button id="profileRemove" class="btn-light btn-small">Remove picture</button></div></div>
-  <div class="card"><div class="cardhead"><div><h2>Appearance</h2><small class="muted">Choose your preferred display</small></div></div><select id="themeSelect"><option value="system" ${appearance==='system'?'selected':''}>Use device setting</option><option value="light" ${appearance==='light'?'selected':''}>Light</option><option value="dark" ${appearance==='dark'?'selected':''}>Dark</option></select></div>
+  <div class="card appearance-card"><div class="cardhead"><div><h2>Appearance</h2><small class="muted">Choose your preferred display</small></div></div><div class="theme-picker" role="radiogroup" aria-label="Color theme" id="themePicker"><span class="theme-knob" aria-hidden="true"><span class="theme-knob-face"><svg class="theme-glyph glyph-sun" viewBox="0 0 48 48"><circle cx="24" cy="24" r="8"/><g class="sun-rays"><path d="M24 3v7M24 38v7M3 24h7M38 24h7M9.2 9.2l5 5M33.8 33.8l5 5M38.8 9.2l-5 5M14.2 33.8l-5 5"/></g></svg><svg class="theme-glyph glyph-sunset" viewBox="0 0 48 48"><circle cx="24" cy="25" r="11"/><path d="M5 27h38M10 34h28M16 40h16"/></svg><svg class="theme-glyph glyph-moon" viewBox="0 0 48 48"><path d="M34 29A17 17 0 0 1 17 7a17 17 0 1 0 17 22Z"/><path d="M36 7v5M33.5 9.5h5M42 19v3M40.5 20.5h3"/></svg></span></span><button type="button" class="theme-stop" data-theme-choice="light" role="radio" aria-label="Light theme"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M19.1 4.9l-1.4 1.4M6.3 17.7l-1.4 1.4"/></svg></button><button type="button" class="theme-stop" data-theme-choice="sunset" role="radio" aria-label="Sunset theme"><svg viewBox="0 0 24 24"><path d="M5 16a7 7 0 0 1 14 0M2 17h20M5 20h14M12 3v3"/></svg></button><button type="button" class="theme-stop" data-theme-choice="dark" role="radio" aria-label="Dark theme"><svg viewBox="0 0 24 24"><path d="M19.5 14.6A8 8 0 0 1 9.4 4.5a8 8 0 1 0 10.1 10.1Z"/></svg></button></div><div class="theme-caption" id="themeCaption">Midnight Navy · Champagne Gold</div></div>
   <div class="card"><h2>Language / Bahasa</h2><div class="actions"><button id="setBM" class="btn-small">Bahasa Melayu</button><button id="setEN" class="${lang==='en'?'':'btn-light'} btn-small">English</button></div></div>
   <div class="card"><h2>Data & Backup</h2><p class="muted">All financial records, profile information and receipt images are stored locally on this device.</p><div class="actions"><button id="exportBackup" class="btn-small">Export backup</button><button id="importBackup" class="btn-light btn-small">Restore backup</button><input id="backupFile" type="file" accept="application/json,.json" class="hidden"></div><p class="notice" style="margin-top:12px">Restore validates the file, downloads a safety backup of current data, and requires confirmation before replacement.</p></div>
   <div class="card"><h2>Notifications</h2><label><input id="notifBudget" type="checkbox" ${collections.notificationPrefs.budget?'checked':''}> Budget alerts</label><label><input id="notifDebt" type="checkbox" ${collections.notificationPrefs.debt?'checked':''}> BNPL reminders</label><label><input id="notifPayday" type="checkbox" ${collections.notificationPrefs.payday?'checked':''}> Payday reminders</label><button id="notifSave" class="btn-small" style="margin-top:10px">Save preferences</button></div>
@@ -646,7 +646,7 @@ function renderSettings(){
   $('profileSave').onclick=async()=>{collections.profile.name=$('profileNameInput').value.trim()||'MyBelanja';await saveCollection('profile');applyProfile();toast('Profile saved')};
   $('profileRemove').onclick=async()=>{collections.profile.picture=null;$('profilePicture').value='';await saveCollection('profile');applyProfile();renderSettings();toast('Profile picture removed')};
   $('setBM').onclick=()=>setLanguage('ms');$('setEN').onclick=()=>setLanguage('en');
-  $('themeSelect').onchange=()=>{appearance=$('themeSelect').value;localStorage.setItem('myexpenses-theme',appearance);applyTheme();toast('Appearance updated')};
+  setupThemePicker();
   $('notifSave').onclick=async()=>{collections.notificationPrefs={...collections.notificationPrefs,budget:$('notifBudget').checked,debt:$('notifDebt').checked,payday:$('notifPayday').checked};await saveCollection('notificationPrefs');toast('Notification preferences saved')};
   $('exportBackup').onclick=exportBackup;$('importBackup').onclick=()=>$('backupFile').click();$('backupFile').onchange=restoreBackup;
 }
@@ -660,10 +660,44 @@ function applyProfile(){
   av.innerHTML='';
   if(collections.profile?.picture instanceof Blob){const img=document.createElement('img');img.src=URL.createObjectURL(collections.profile.picture);img.alt='Profile';img.style.cssText='width:42px;height:42px;border-radius:50%;object-fit:cover';av.appendChild(img)}else av.textContent=initials(name);
 }
+function effectiveTheme(){
+  if(['light','sunset','dark'].includes(appearance))return appearance;
+  return window.matchMedia?.('(prefers-color-scheme: dark)').matches?'dark':'light';
+}
 function applyTheme(){
-  const dark=appearance==='dark'||(appearance==='system'&&window.matchMedia?.('(prefers-color-scheme: dark)').matches);
-  document.documentElement.dataset.theme=dark?'dark':'light';
-  document.querySelector('meta[name="theme-color"]')?.setAttribute('content',dark?'#34332f':'#e6e1d9');
+  const mood=effectiveTheme();
+  document.documentElement.dataset.theme=mood;
+  const colors={light:'#F7F4EC',sunset:'#342536',dark:'#10182B'};
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content',colors[mood]);
+  updateThemePicker(mood);
+}
+function updateThemePicker(mood=effectiveTheme()){
+  const picker=$('themePicker');if(!picker)return;
+  const index={light:0,sunset:1,dark:2}[mood]??2;
+  picker.style.setProperty('--theme-index',index);
+  const pad=7,knob=picker.clientHeight-pad*2,travel=Math.max(0,(picker.clientWidth-pad*2-knob)/2);
+  picker.style.setProperty('--knob-x',`${index*travel}px`);
+  picker.querySelectorAll('.theme-stop').forEach((button,i)=>{
+    button.setAttribute('aria-checked',i===index?'true':'false');button.tabIndex=i===index?0:-1;
+  });
+  const captions={light:'Warm Ivory · Champagne Gold',sunset:'Muted Plum · Warm Champagne',dark:'Midnight Navy · Champagne Gold'};
+  const caption=$('themeCaption');if(caption)caption.textContent=captions[mood];
+}
+function setupThemePicker(){
+  const picker=$('themePicker');if(!picker)return;
+  updateThemePicker();
+  picker.querySelectorAll('.theme-stop').forEach(button=>button.onclick=()=>{
+    const mood=button.dataset.themeChoice;if(!mood||mood===effectiveTheme())return;
+    const face=picker.querySelector('.theme-knob-face');
+    const previous=effectiveTheme();
+    appearance=mood;localStorage.setItem('myexpenses-theme',mood);applyTheme();
+    if(face?.animate&&!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches){
+      const stretch=1+.13*Math.abs(({light:0,sunset:1,dark:2}[mood])-({light:0,sunset:1,dark:2}[previous]));
+      face.animate([{transform:'scale(1)'},{transform:`scale(${stretch},${2-stretch})`,offset:.48},{transform:'scale(1)'}],{duration:650,easing:'cubic-bezier(.65,0,.35,1)'});
+    }
+    toast('Appearance updated');
+  });
+  picker.onkeydown=e=>{const order=['light','sunset','dark'];let i=order.indexOf(effectiveTheme());if(['ArrowRight','ArrowDown'].includes(e.key))i=(i+1)%3;else if(['ArrowLeft','ArrowUp'].includes(e.key))i=(i+2)%3;else if(e.key==='Home')i=0;else if(e.key==='End')i=2;else return;e.preventDefault();picker.querySelector(`[data-theme-choice="${order[i]}"]`)?.click();picker.querySelector(`[data-theme-choice="${order[i]}"]`)?.focus()};
 }
 window.matchMedia?.('(prefers-color-scheme: dark)').addEventListener?.('change',()=>{if(appearance==='system')applyTheme()});
 
