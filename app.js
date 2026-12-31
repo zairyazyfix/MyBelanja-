@@ -183,7 +183,7 @@ async function render(){
   renderCashflowChart(rows);
   const pct=budget?Math.min(100,t.out/budget*100):0;
   $('spentBudget').textContent=money(t.out); $('budgetTotal').textContent='of '+money(budget);
-  $('budgetBar').style.width=pct+'%'; $('budgetBar').style.background=pct>=100?'#a56b5e':pct>=90?'#c49a4c':'#a2917a';
+  $('budgetBar').style.width=pct+'%'; $('budgetBar').style.background=pct>=100?'#a56b73':pct>=90?'#9688a5':'#9688a5';
   $('budgetPct').textContent=pct.toFixed(0)+'% used'; $('budgetRemain').textContent=money(Math.max(0,budget-t.out));
 
   const recent=cur.slice().sort((a,b)=>String(b.date).localeCompare(String(a.date)||'')||Number(b.id)-Number(a.id)).slice(0,5);
@@ -456,7 +456,7 @@ function renderUpcoming(rows=[]){
   collections.bnpl.forEach(p=>p.instalments?.forEach(i=>i.status!=='paid'&&events.push({date:i.date,title:p.purchaseName+' instalment',amount:i.amount,type:'bnpl'})));
   collections.recurring.filter(r=>r.status!=='paused').forEach(r=>r.nextPayment&&events.push({date:r.nextPayment,title:r.name,amount:r.amount,type:'recurring'}));
   const upcoming=events.filter(e=>e.date>=today()).sort((a,b)=>a.date.localeCompare(b.date)).slice(0,6);
-  $('upcoming').innerHTML=upcoming.length?upcoming.map(e=>`<div class="stat-row"><span><i class="event-dot" style="background:${e.type==='income'?'#6f8a6d':'#a2917a'}"></i>${esc(e.title)}<br><small>${formatDate(e.date)}</small></span><strong>${money(e.amount)}</strong></div>`).join(''):emptyState({title:'Nothing due soon',description:'Upcoming bills and income dates will show here.',actionLabel:'View calendar',actionTab:'calendar',icon:'chart'});
+  $('upcoming').innerHTML=upcoming.length?upcoming.map(e=>`<div class="stat-row"><span><i class="event-dot" style="background:${e.type==='income'?'#6f8a6d':'#9688a5'}"></i>${esc(e.title)}<br><small>${formatDate(e.date)}</small></span><strong>${money(e.amount)}</strong></div>`).join(''):emptyState({title:'Nothing due soon',description:'Upcoming bills and income dates will show here.',actionLabel:'View calendar',actionTab:'calendar',icon:'chart'});
 }
 function renderSavingsOverview(){
   const sum=collections.savings.reduce((n,g)=>n+Number(g.saved||0),0),target=collections.savings.reduce((n,g)=>n+Number(g.target||0),0);
@@ -472,9 +472,9 @@ function renderCalendar(){
   const month=$('calendarMonth')?.value||monthNow();
   const events=[];
   collections.incomes.filter(i=>i.date?.startsWith(month)).forEach(i=>events.push({date:i.date,title:i.name,type:'Payday',color:'#6f8a6d'}));
-  collections.subscriptions.forEach(s=>s.nextPayment?.startsWith(month)&&s.status!=='cancelled'&&events.push({date:s.nextPayment,title:s.name,type:'Subscription',color:'#77838a'}));
-  collections.bnpl.forEach(p=>p.instalments?.filter(i=>i.date.startsWith(month)).forEach(i=>events.push({date:i.date,title:p.purchaseName,type:i.status==='paid'?'Paid instalment':'BNPL',color:'#a2917a'})));
-  collections.recurring.forEach(r=>r.nextPayment?.startsWith(month)&&events.push({date:r.nextPayment,title:r.name,type:'Recurring',color:'#8c7b75'}));
+  collections.subscriptions.forEach(s=>s.nextPayment?.startsWith(month)&&s.status!=='cancelled'&&events.push({date:s.nextPayment,title:s.name,type:'Subscription',color:'#777671'}));
+  collections.bnpl.forEach(p=>p.instalments?.filter(i=>i.date.startsWith(month)).forEach(i=>events.push({date:i.date,title:p.purchaseName,type:i.status==='paid'?'Paid instalment':'BNPL',color:'#9688a5'})));
+  collections.recurring.forEach(r=>r.nextPayment?.startsWith(month)&&events.push({date:r.nextPayment,title:r.name,type:'Recurring',color:'#756a83'}));
   $('calendarModule').innerHTML=`<div class="cardhead"><h2>Financial Calendar</h2><input id="calendarMonth" type="month" value="${esc(month)}" style="width:auto"></div><div>${events.sort((a,b)=>a.date.localeCompare(b.date)).map(e=>`<div class="stat-row"><span><i class="event-dot" style="background:${e.color}"></i>${esc(e.title)}<br><small>${formatDate(e.date)} · ${e.type}</small></span></div>`).join('')||emptyState({title:'No events this month',description:'Your scheduled paydays and upcoming commitments will appear in the calendar.',actionTab:'recurring',actionLabel:'Add schedule',icon:'chart'})}</div>`;
   $('calendarMonth').onchange=renderCalendar;
 }
@@ -504,7 +504,7 @@ function renderTemplates(){
 }
 function templateForm(id){
   const t=collections.templates.find(x=>x.id===id)||{name:'',type:'out',amount:'',category:'Food',accountId:'cash',description:'',icon:'●',favorite:false};
-  openModal(id?'Edit Template':'New Template',`<label>Name</label><input id="mtName" value="${esc(t.name)}"><label>Type</label><select id="mtType"><option value="out" ${t.type==='out'?'selected':''}>Expense</option><option value="in" ${t.type==='in'?'selected':''}>Income</option></select><label>Default amount</label><input id="mtAmount" type="number" min="0" step="0.01" value="${t.amount||''}"><label>Category</label><input id="mtCategory" value="${esc(t.category)}"><label>Icon</label><input id="mtIcon" value="${esc(t.icon||'●')}"><label>Colour</label><input id="mtColor" type="color" value="${esc(t.color||'#a2917a')}"><label><input id="mtFavorite" type="checkbox" ${t.favorite?'checked':''}> Favourite</label>`);
+  openModal(id?'Edit Template':'New Template',`<label>Name</label><input id="mtName" value="${esc(t.name)}"><label>Type</label><select id="mtType"><option value="out" ${t.type==='out'?'selected':''}>Expense</option><option value="in" ${t.type==='in'?'selected':''}>Income</option></select><label>Default amount</label><input id="mtAmount" type="number" min="0" step="0.01" value="${t.amount||''}"><label>Category</label><input id="mtCategory" value="${esc(t.category)}"><label>Icon</label><input id="mtIcon" value="${esc(t.icon||'●')}"><label>Colour</label><input id="mtColor" type="color" value="${esc(t.color||'#9688a5')}"><label><input id="mtFavorite" type="checkbox" ${t.favorite?'checked':''}> Favourite</label>`);
   $('modalBody').insertAdjacentHTML('beforeend','<div class="actions"><button id="mtSave">Save template</button></div>');
   $('mtSave').onclick=async()=>{
     const item={id:t.id||uid(),name:$('mtName').value.trim(),type:$('mtType').value,amount:Number($('mtAmount').value||0),category:$('mtCategory').value.trim(),accountId:t.accountId||'cash',description:t.description||'',icon:$('mtIcon').value||'●',color:$('mtColor').value,favorite:$('mtFavorite').checked,lastUsed:t.lastUsed||null};
@@ -624,7 +624,7 @@ async function renderReports(){
   const rows=activeTransactions(await allTransactions()),month=$('reportMonth')?.value||monthNow();
   const cur=monthRows(rows,month),t=totals(cur);
   const categoriesOut={};cur.filter(r=>r.type==='out').forEach(r=>categoriesOut[r.category||'Other']=(categoriesOut[r.category||'Other']||0)+Number(r.amount||0));
-  const colors=['#c5a356','#243650','#4d806a','#c4715e','#7c78a8','#6b94a5','#bc925a','#79828e'];
+  const colors=['#756a83','#51475f','#6f8a6d','#a56b73','#756a83','#b5a8c1','#b5a8c1','#777671'];
   const entries=Object.entries(categoriesOut).sort((a,b)=>b[1]-a[1]);
   let running=0;const stops=entries.map(([,value],i)=>{const start=running/Math.max(1,t.out)*100;running+=value;const end=running/Math.max(1,t.out)*100;return `${colors[i%colors.length]} ${start}% ${end}%`}).join(',');
   const breakdown=entries.length?`<div class="category-breakdown"><div class="donut-chart" role="img" aria-label="Expense categories breakdown" style="--donut:${stops}"><div><strong>${money(t.out)}</strong><small>Expenses</small></div></div><div class="category-legend">${entries.map(([category,value],i)=>`<div class="legend-row"><span><i style="--legend-color:${colors[i%colors.length]}"></i>${esc(category)}</span><strong>${money(value)} <small>${t.out?Math.round(value/t.out*100):0}%</small></strong></div>`).join('')}</div></div>`:emptyState({title:'No report data yet',description:'Add transactions to see your monthly category and cashflow breakdown.',actionLabel:'Add transaction',actionTab:'add',icon:'chart'});
@@ -635,7 +635,7 @@ async function renderReports(){
 
 function renderSettings(){
   $('settingsModule').innerHTML=`<div class="card"><h2>Profile</h2><div class="row"><span id="settingsAvatar" class="avatar">${esc(initials(collections.profile.name))}</span><div class="grow"><label>Display name</label><input id="profileNameInput" value="${esc(collections.profile.name||'MyBelanja')}"></div></div><label>Profile picture</label><input id="profilePicture" type="file" accept="image/*"><div class="actions"><button id="profileSave" class="btn-small">Save profile</button><button id="profileRemove" class="btn-light btn-small">Remove picture</button></div></div>
-  <div class="card appearance-card"><div class="cardhead"><div><h2>Appearance</h2><small class="muted">Choose your preferred display</small></div></div><div class="theme-picker" role="radiogroup" aria-label="Color theme" id="themePicker"><span class="theme-knob" aria-hidden="true"><span class="theme-knob-face"><svg class="theme-glyph glyph-sun" viewBox="0 0 48 48"><circle cx="24" cy="24" r="8"/><g class="sun-rays"><path d="M24 3v7M24 38v7M3 24h7M38 24h7M9.2 9.2l5 5M33.8 33.8l5 5M38.8 9.2l-5 5M14.2 33.8l-5 5"/></g></svg><svg class="theme-glyph glyph-sunset" viewBox="0 0 48 48"><circle cx="24" cy="25" r="11"/><path d="M5 27h38M10 34h28M16 40h16"/></svg><svg class="theme-glyph glyph-moon" viewBox="0 0 48 48"><path d="M34 29A17 17 0 0 1 17 7a17 17 0 1 0 17 22Z"/><path d="M36 7v5M33.5 9.5h5M42 19v3M40.5 20.5h3"/></svg></span></span><button type="button" class="theme-stop" data-theme-choice="light" role="radio" aria-label="Light theme"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M19.1 4.9l-1.4 1.4M6.3 17.7l-1.4 1.4"/></svg></button><button type="button" class="theme-stop" data-theme-choice="sunset" role="radio" aria-label="Sunset theme"><svg viewBox="0 0 24 24"><path d="M5 16a7 7 0 0 1 14 0M2 17h20M5 20h14M12 3v3"/></svg></button><button type="button" class="theme-stop" data-theme-choice="dark" role="radio" aria-label="Dark theme"><svg viewBox="0 0 24 24"><path d="M19.5 14.6A8 8 0 0 1 9.4 4.5a8 8 0 1 0 10.1 10.1Z"/></svg></button></div><div class="theme-caption" id="themeCaption">Midnight Navy · Champagne Gold</div></div>
+  <div class="card"><div class="cardhead"><div><h2>Appearance</h2><small class="muted">Choose your preferred display</small></div></div><select id="themeSelect"><option value="system" ${appearance==='system'?'selected':''}>Use device setting</option><option value="light" ${appearance==='light'?'selected':''}>Light</option><option value="dark" ${appearance==='dark'?'selected':''}>Dark</option></select></div>
   <div class="card"><h2>Language / Bahasa</h2><div class="actions"><button id="setBM" class="btn-small">Bahasa Melayu</button><button id="setEN" class="${lang==='en'?'':'btn-light'} btn-small">English</button></div></div>
   <div class="card"><h2>Data & Backup</h2><p class="muted">All financial records, profile information and receipt images are stored locally on this device.</p><div class="actions"><button id="exportBackup" class="btn-small">Export backup</button><button id="importBackup" class="btn-light btn-small">Restore backup</button><input id="backupFile" type="file" accept="application/json,.json" class="hidden"></div><p class="notice" style="margin-top:12px">Restore validates the file, downloads a safety backup of current data, and requires confirmation before replacement.</p></div>
   <div class="card"><h2>Notifications</h2><label><input id="notifBudget" type="checkbox" ${collections.notificationPrefs.budget?'checked':''}> Budget alerts</label><label><input id="notifDebt" type="checkbox" ${collections.notificationPrefs.debt?'checked':''}> BNPL reminders</label><label><input id="notifPayday" type="checkbox" ${collections.notificationPrefs.payday?'checked':''}> Payday reminders</label><button id="notifSave" class="btn-small" style="margin-top:10px">Save preferences</button></div>
@@ -646,7 +646,7 @@ function renderSettings(){
   $('profileSave').onclick=async()=>{collections.profile.name=$('profileNameInput').value.trim()||'MyBelanja';await saveCollection('profile');applyProfile();toast('Profile saved')};
   $('profileRemove').onclick=async()=>{collections.profile.picture=null;$('profilePicture').value='';await saveCollection('profile');applyProfile();renderSettings();toast('Profile picture removed')};
   $('setBM').onclick=()=>setLanguage('ms');$('setEN').onclick=()=>setLanguage('en');
-  setupThemePicker();
+  $('themeSelect').onchange=()=>{appearance=$('themeSelect').value;localStorage.setItem('myexpenses-theme',appearance);applyTheme();toast('Appearance updated')};
   $('notifSave').onclick=async()=>{collections.notificationPrefs={...collections.notificationPrefs,budget:$('notifBudget').checked,debt:$('notifDebt').checked,payday:$('notifPayday').checked};await saveCollection('notificationPrefs');toast('Notification preferences saved')};
   $('exportBackup').onclick=exportBackup;$('importBackup').onclick=()=>$('backupFile').click();$('backupFile').onchange=restoreBackup;
 }
@@ -660,44 +660,10 @@ function applyProfile(){
   av.innerHTML='';
   if(collections.profile?.picture instanceof Blob){const img=document.createElement('img');img.src=URL.createObjectURL(collections.profile.picture);img.alt='Profile';img.style.cssText='width:42px;height:42px;border-radius:50%;object-fit:cover';av.appendChild(img)}else av.textContent=initials(name);
 }
-function effectiveTheme(){
-  if(['light','sunset','dark'].includes(appearance))return appearance;
-  return window.matchMedia?.('(prefers-color-scheme: dark)').matches?'dark':'light';
-}
 function applyTheme(){
-  const mood=effectiveTheme();
-  document.documentElement.dataset.theme=mood;
-  const colors={light:'#F7F4EC',sunset:'#342536',dark:'#10182B'};
-  document.querySelector('meta[name="theme-color"]')?.setAttribute('content',colors[mood]);
-  updateThemePicker(mood);
-}
-function updateThemePicker(mood=effectiveTheme()){
-  const picker=$('themePicker');if(!picker)return;
-  const index={light:0,sunset:1,dark:2}[mood]??2;
-  picker.style.setProperty('--theme-index',index);
-  const pad=7,knob=picker.clientHeight-pad*2,travel=Math.max(0,(picker.clientWidth-pad*2-knob)/2);
-  picker.style.setProperty('--knob-x',`${index*travel}px`);
-  picker.querySelectorAll('.theme-stop').forEach((button,i)=>{
-    button.setAttribute('aria-checked',i===index?'true':'false');button.tabIndex=i===index?0:-1;
-  });
-  const captions={light:'Warm Ivory · Champagne Gold',sunset:'Muted Plum · Warm Champagne',dark:'Midnight Navy · Champagne Gold'};
-  const caption=$('themeCaption');if(caption)caption.textContent=captions[mood];
-}
-function setupThemePicker(){
-  const picker=$('themePicker');if(!picker)return;
-  updateThemePicker();
-  picker.querySelectorAll('.theme-stop').forEach(button=>button.onclick=()=>{
-    const mood=button.dataset.themeChoice;if(!mood||mood===effectiveTheme())return;
-    const face=picker.querySelector('.theme-knob-face');
-    const previous=effectiveTheme();
-    appearance=mood;localStorage.setItem('myexpenses-theme',mood);applyTheme();
-    if(face?.animate&&!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches){
-      const stretch=1+.13*Math.abs(({light:0,sunset:1,dark:2}[mood])-({light:0,sunset:1,dark:2}[previous]));
-      face.animate([{transform:'scale(1)'},{transform:`scale(${stretch},${2-stretch})`,offset:.48},{transform:'scale(1)'}],{duration:650,easing:'cubic-bezier(.65,0,.35,1)'});
-    }
-    toast('Appearance updated');
-  });
-  picker.onkeydown=e=>{const order=['light','sunset','dark'];let i=order.indexOf(effectiveTheme());if(['ArrowRight','ArrowDown'].includes(e.key))i=(i+1)%3;else if(['ArrowLeft','ArrowUp'].includes(e.key))i=(i+2)%3;else if(e.key==='Home')i=0;else if(e.key==='End')i=2;else return;e.preventDefault();picker.querySelector(`[data-theme-choice="${order[i]}"]`)?.click();picker.querySelector(`[data-theme-choice="${order[i]}"]`)?.focus()};
+  const dark=appearance==='dark'||(appearance==='system'&&window.matchMedia?.('(prefers-color-scheme: dark)').matches);
+  document.documentElement.dataset.theme=dark?'dark':'light';
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content',dark?'#35313d':'#f3f1ec');
 }
 window.matchMedia?.('(prefers-color-scheme: dark)').addEventListener?.('change',()=>{if(appearance==='system')applyTheme()});
 
@@ -854,7 +820,7 @@ function startEntry(type){
   if(editingId)resetForm();
   show('add');$('type').value=type;fillCategories();
 }
-let labelQuickActions=()=>{};
+let labelQuickActions=()=>{},orbit;
 function setupQuickActions(){
   let quick;labelQuickActions=()=>{
   const en=lang==='en',icon=name=>`<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${MENU_ICONS[name]}"/></svg>`;
@@ -872,7 +838,19 @@ function setupQuickActions(){
   };
   if(quick)quick.update(props);else quick=createLiftDrawer(props);
   const add=document.querySelector('.nav-add');
-  add.setAttribute('aria-label',props.title);add.onclick=()=>quick.update({open:true});
+  orbit??=createOrbit(add);
+  const card=(id,label,name,tone,onSelect)=>({id,label,tone,icon:icon(name),onSelect});
+  const section=heading=>{show('more');setTimeout(()=>[...document.querySelectorAll('#moduleList h2')].find(h=>(h.firstChild?.en||h.textContent)===heading)?.scrollIntoView({block:'center'}),350)};
+  orbit.set({title:en?'Menu':'Menu utama',quickLabel:en?'Quick add':'Tambah pantas',onQuick:()=>quick.update({open:true}),items:[
+    card('home',en?'Dashboard':'Papan Pemuka','home','#47e2f0',()=>show('home')),
+    card('history',en?'Transaction History':'Sejarah Transaksi','list','#3ddc97',()=>show('history')),
+    card('tools',en?'Finance Tools':'Alat Kewangan','wallet','#d8bc7a',()=>section('Finance Tools')),
+    card('planning',en?'Planning & Analytics':'Rancang & Analisis','chart','#a98bff',()=>section('Planning & Reports')),
+    card('backup',en?'Backup & Restore':'Sandaran & Pulih','shield','#3ddc97',()=>goTo('settings','Data & Backup')),
+    card('settings',en?'Settings':'Tetapan','gear','#47e2f0',()=>goTo('settings')),
+    card('about',en?'About MyBelanja':'Tentang MyBelanja','user','#d8bc7a',()=>goTo('settings','About MyBelanja'))
+  ]});
+  add.onclick=()=>orbit.open();
   };
   labelQuickActions();
 }

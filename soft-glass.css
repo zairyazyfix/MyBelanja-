@@ -1,9 +1,7 @@
 /* Soft Neutral Glass: one token set, loaded after styles.css */
 html,html[data-theme]{color-scheme:light;
---bg:#e6e1d9;--bg2:#ddd9d3;--glass:rgba(250,247,240,.52);--float:rgba(246,243,236,.84);--field:rgba(255,252,246,.6);--line:rgba(111,98,83,.14);--text:#3b3a38;--soft:#5d5851;--accent:#675b4d;--fill:#cfc5b5;--in:#47644b;--out:#8b4e42;--shadow:0 6px 18px rgba(80,70,56,.08);
---navy:#3b3a38;--gold:#8a7b68}
-html[data-theme=dark]{color-scheme:dark;--bg:#34332f;--bg2:#2e2e2d;--glass:rgba(236,231,221,.075);--float:rgba(62,60,55,.86);--field:rgba(236,231,221,.08);--line:rgba(236,231,221,.11);--text:#ebe7df;--soft:#c3bdb2;--accent:#d5c9b6;--fill:#605a50;--in:#b7c8b0;--out:#e0b3a6;--shadow:0 6px 18px rgba(25,23,20,.18);--navy:#ebe7df;--gold:#b7a993}
-
+--bg:#f3f1ec;--bg2:#d9d3e1;--glass:rgba(243,241,236,.56);--float:rgba(238,235,240,.82);--field:rgba(255,253,250,.6);--line:rgba(117,106,131,.18);--text:#39324a;--soft:#5f5a69;--accent:#51475f;--fill:#c7bdd3;--strong:#51475f;--on-strong:#f3f1ec;--in:#47644b;--out:#8b4e56;--shadow:0 8px 22px rgba(81,71,95,.1);--navy:#39324a;--gold:#9688a5}
+html[data-theme=dark]{color-scheme:dark;--bg:#35313d;--bg2:#29272e;--glass:rgba(217,211,225,.085);--float:rgba(62,57,72,.86);--field:rgba(217,211,225,.09);--line:rgba(217,211,225,.14);--text:#f3f1ec;--soft:#c9c4d0;--accent:#d9d3e1;--fill:#62586f;--strong:#c7bdd3;--on-strong:#302a3a;--in:#b7c8b0;--out:#e3b4ba;--shadow:0 8px 22px rgba(20,17,26,.22);--navy:#f3f1ec;--gold:#b5a8c1}
 html body,html[data-theme] body{background:linear-gradient(160deg,var(--bg),var(--bg2)) fixed!important;color:var(--text)}
 html .app,html[data-theme] .app{background:transparent!important}
 html :is(.card,.metric,.balance-card,.quick-card,.module-link,.compact){background:var(--glass)!important;color:var(--text)!important;border:1px solid var(--line)!important;border-radius:22px!important;box-shadow:var(--shadow)!important;-webkit-backdrop-filter:blur(14px) saturate(115%);backdrop-filter:blur(14px) saturate(115%)}
@@ -44,3 +42,11 @@ html .chart-expense{fill:var(--fill)}
 html .chart-income{fill:var(--gold)}
 html .notice{background:var(--field)!important;border-color:var(--line)!important;color:var(--soft)!important}
 html :is(.empty,.empty-state,.empty-state p,.empty-state small){color:var(--soft)!important}
+/* purple layer: lavender wash, deep plum only for selection and main actions */
+html :is(.card,.metric,.balance-card,.quick-card,.module-link,.compact,.lift-shell .lift-item){background-image:linear-gradient(145deg,rgba(181,168,193,.2),rgba(217,211,225,.04))!important}
+html .drawer .d-item[aria-current],html .bottom-nav button.active,html .lang-switch button[aria-pressed=true],html :is(#saveBtn,.nav-add,.modal .actions button:not(.btn-light,.btn-red)),html .confirm button[value=yes]{background:var(--strong)!important;color:var(--on-strong)!important;box-shadow:var(--shadow)!important}
+html .bottom-nav button.active *,html .drawer .d-item[aria-current] svg{color:var(--on-strong)!important}
+html .splash{background:linear-gradient(160deg,var(--bg),var(--bg2))!important;color:var(--text)!important}
+html .splash *{color:var(--accent)!important}
+html body .bottom-nav button.active:not(#_){background:var(--strong)!important;color:var(--on-strong)!important}
+html :is(.empty-art,.empty-art *){color:var(--accent)!important}
